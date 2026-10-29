@@ -1,0 +1,27 @@
+<!-- LOVABLE:BEGIN -->
+> [!IMPORTANT]
+> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
+> published git history — force pushing, or rebasing/amending/squashing commits
+> that are already pushed — as it rewrites history on Lovable's side and the
+> user will likely lose their project history.
+>
+> Commits you push to the connected branch sync back to Lovable and show up in
+> the editor, so keep the branch in a working state.
+<!-- LOVABLE:END -->
+
+## Architecture rules
+- PoliMapP is client-first on TanStack Start: browser-only libraries (Leaflet, IndexedDB) load behind `<ClientOnly>` + lazy import, because SSR evaluates imports.
+- Main panels (search/filter/options/editor) are driven by `/` search params (`?panel`, `?edit`) so the router owns the Back button; `back-stack.ts` is only for nested small popups.
+- Only `src/components/ui/button.tsx` is kept from shadcn; add others only when actually imported, to keep the bundle small.
+- Restructuring follows `docs/arc.md`, updated at the end of each step, as the single project guide.
+- XLSX tag parsing follows the selected column header: legacy TagList is newline-delimited; current Tag uses its Tag-sheet dictionary before splitting separators, so names survive import/export without a schema change.
+- Store writes, replacement publication, photo staging, reload and photo collection share one queue; IndexedDB write batches explicitly abort on synchronous failures to prevent partial persistence.
+- Editor photos are staged locally until the bookmark is saved; the editor releases abandoned pending IDs, while current and in-memory history references protect saved photos from collection.
+- Notes are sanitized at XLSX parsing, merge, bookmark save and every HTML editor/display boundary; category colors use the shared HEX normalizer, and Leaflet icons are built with DOM APIs rather than interpolated HTML.
+- Import validation is centralized in import-validation.ts; replacement rejects skipped invalid rows or unreadable photos before confirmation, while additive import retains valid-row recovery with an explicit summary.
+- Quality checks use strict zero-warning ESLint, Prettier, the installed tsgo CLI and the full Vitest suite; keep generated routing and required TanStack bootstrap intact when removing unused scaffolding.
+- Keep one target-aware Vite config: default uses Lovable's preset, explicit static/Cloudflare modes use upstream plugins; APP_BASE_PATH drives both assets and router so workflows never sanitize or rewrite source branches.
+- README is the concise Italian operating guide and links to docs/arc.md for architectural teaching; update documentation only when behavior changes, never during builds.
+- Shared modal keyboard/focus behavior lives in dialog-accessibility.ts; only the top mounted dialog handles Escape/Tab and closing restores its trigger so nested popups do not close parent panels.
+- Build configuration helpers belong in config/, not build/ (excluded by delivery tooling), so Vite, scripts and tests resolve the same tracked source.
+- XLSX export reports structured photo progress separately from legacy row/import progress; packaging is indeterminate until writeBuffer resolves, with browser yields so progress can paint.

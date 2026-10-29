@@ -1,0 +1,57 @@
+name: Verify portable builds
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint:check && bun run format:check && bun run typecheck && bun run test
+
+  build:
+    needs: quality
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: static
+            base: /
+          - target: static
+            base: /polimapp/
+          - target: cloudflare
+            base: /
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Build requested target
+        env:
+          APP_TARGET: ${{ matrix.target }}
+          APP_BASE_PATH: ${{ matrix.base }}
+        run: bun run build
+      - name: Verify static files
+        if: matrix.target == 'static'
+        env:
+          APP_BASE_PATH: ${{ matrix.base }}
+        run: bun run scripts/check-static.ts
+      - name: Verify Worker output
+        if: matrix.target == 'cloudflare'
+        run: |
+          test -f .output/server/index.mjs
+          test -f .output/server/wrangler.json
