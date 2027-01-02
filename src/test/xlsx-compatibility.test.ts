@@ -4,6 +4,7 @@ import { parseXlsxBackup, splitTags } from "@/lib/bookmarks/xlsx-import";
 import { exportXlsxBytes } from "@/lib/bookmarks/xlsx-export";
 import { EMPTY_DATA, planMerge } from "@/lib/bookmarks/merge";
 import { notesHtmlToText } from "@/lib/bookmarks/xlsx-common";
+import { migrateTag } from "@/lib/bookmarks/types";
 
 // Campioni sintetici dei layout riconosciuti, non file originali di vecchie release.
 async function fileOf(workbook: ExcelJS.Workbook) {
@@ -190,7 +191,7 @@ describe("Compatibilità dei layout XLSX", () => {
 
   it("preserva tag con virgola e note nel round-trip corrente", async () => {
     const first = await parseXlsxBackup(await fileOf(legacyWorkbook()));
-    first.tags.push({ id: "x-tag-2", name: "vista" });
+    first.tags.push(migrateTag({ id: "x-tag-2", name: "vista" }));
     const bookmark = first.bookmarks[0];
     if (!bookmark) throw new Error("Campione senza segnalibro");
     bookmark.tags.push("x-tag-2");

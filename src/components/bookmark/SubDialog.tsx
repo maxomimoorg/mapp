@@ -43,7 +43,10 @@ export function SubDialog({
         className="relative w-full sm:w-auto"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <div className="sheet pill-ui p-4 sm:w-[var(--sheet-w)]" style={{ ["--sheet-w" as string]: width }}>
+        <div
+          className="sheet pill-ui p-4 sm:w-[var(--sheet-w)]"
+          style={{ ["--sheet-w" as string]: width }}
+        >
           {title ? <p className="mb-3 px-1 text-sm font-semibold text-white/90">{title}</p> : null}
           {children}
         </div>

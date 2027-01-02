@@ -490,7 +490,9 @@ export async function parseXlsxBackup(
       const scopeRaw = normName(get("scope"));
       const scope = scopeRaw ? TAG_SCOPE_BY_CELL[scopeRaw] : "global";
       if (!scope) {
-        summary.warnings.push(`Tag «${tn}»: livello «${scopeRaw}» non riconosciuto, usato globale.`);
+        summary.warnings.push(
+          `Tag «${tn}»: livello «${scopeRaw}» non riconosciuto, usato globale.`,
+        );
         continue;
       }
       if (scope === "global") continue;
@@ -626,7 +628,10 @@ export async function parseXlsxBackup(
     // Appunti per tag: la chiave è il nome del tag; un appunto aggiunge il tag alla scheda se manca.
     const tagNotes: Record<string, string> = {};
     const notesByName = parseTagNotesCell(cellText(v("tagNotes")));
-    if (notesByName === null) problems.push("appunti dei tag non leggibili (ignorati)");
+    if (notesByName === null) {
+      summary.errors.push(`${label}: Appunti tag non è un oggetto JSON valido. Correggi la cella prima di sostituire i dati.`);
+      problems.push("appunti dei tag non leggibili");
+    }
     else
       for (const [tn, note] of Object.entries(notesByName)) {
         const tagId = addTag(tn).id;
@@ -653,6 +658,7 @@ export async function parseXlsxBackup(
       address: "",
       city: sanitizeCity(cellText(v("city"))),
       tagNotes,
+      tagNotesProvided: !!col["tagNotes"] && notesByName !== null,
       createdAt,
       updatedAt,
       label,

@@ -16,6 +16,8 @@ export interface IncomingBookmark extends Omit<Bookmark, "photoId"> {
   /** Etichetta per i messaggi (es. "riga 5"). */
   label: string;
   photo: Blob | null;
+  /** Assente nei formati storici: non cancella appunti già salvati in Sovrascrivi. */
+  tagNotesProvided?: boolean;
 }
 
 export interface ImportSummary {
@@ -67,6 +69,7 @@ export interface Conflict {
   existing: Bookmark;
   incoming: Bookmark;
   photo: { id: string; blob: Blob } | null;
+  tagNotesProvided?: boolean;
 }
 
 export interface MergePlan {
@@ -243,7 +246,7 @@ export function planMerge(existing: AppData, incoming: IncomingBackup): MergePla
     };
     const prev = existingById.get(id);
     if (prev) {
-      conflicts.push({ existing: prev, incoming: b, photo });
+      conflicts.push({ existing: prev, incoming: b, photo, ...(ib.tagNotesProvided === undefined ? {} : { tagNotesProvided: ib.tagNotesProvided }) });
       continue;
     }
     added.push(b);
@@ -283,6 +286,10 @@ export function resolveConflicts(plan: MergePlan, choice: ConflictChoice): Merge
         ...c.incoming,
         address: c.incoming.address || b.address,
         city: c.incoming.city || b.city,
+        ...(c.tagNotesProvided === false ? {
+          tags: [...new Set([...c.incoming.tags, ...Object.keys(b.tagNotes)])],
+          tagNotes: b.tagNotes,
+        } : {}),
         photoId: c.incoming.photoId ?? b.photoId,
       };
     });

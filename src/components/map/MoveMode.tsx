@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { BookmarkAvatarContent } from "@/components/bookmark/BookmarkAvatar";
 import type { BookmarkAvatar } from "@/lib/bookmarks/avatar";
 import { useBackLayer } from "@/lib/back-stack";
+import { useDialogAccessibility } from "@/lib/dialog-accessibility";
 import type { MapApi } from "./MapView";
 import { dropPoint, movePositions, type ScreenPoint } from "./move-geometry";
 
@@ -39,8 +40,10 @@ export function MoveMode({
   const [keyPoint, setKeyPoint] = useState<ScreenPoint | null>(null);
   const pointerId = useRef<number | null>(null);
   const handleRef = useRef<HTMLButtonElement | null>(null);
+  const regionRef = useRef<HTMLDivElement | null>(null);
 
   useBackLayer(true, onCancel);
+  useDialogAccessibility(regionRef, onCancel);
 
   useEffect(() => {
     const sync = () => setAnchor(api.project(lat, lng));
@@ -50,15 +53,7 @@ export function MoveMode({
 
   useEffect(() => {
     handleRef.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onCancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onCancel]);
+  }, []);
 
   const dragging = pointer !== null;
   const positions = pointer ? movePositions(pointer) : null;
@@ -72,17 +67,19 @@ export function MoveMode({
 
   return (
     <div
+      ref={regionRef}
+      tabIndex={-1}
       role="region"
       aria-label="Sposta segnalibro"
-      className="pointer-events-none fixed inset-0 z-[1500]"
+      className="pointer-events-none fixed inset-0 z-[2500]"
     >
-      <div className="pointer-events-auto absolute left-1/2 top-[max(1rem,env(safe-area-inset-top))] flex max-w-[calc(100vw-7rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-black/80 py-1.5 pl-4 pr-1.5 text-xs text-white/90 shadow-lg backdrop-blur">
+      <div className="move-toolbar pointer-events-auto absolute left-1/2 top-[max(1rem,env(safe-area-inset-top))] flex max-w-[calc(100vw-7rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 text-xs backdrop-blur">
         <span className="min-w-0 truncate" aria-live="polite">
           {dragging ? "Rilascia: la X segna il punto" : "Trascina l’immagine sul nuovo punto"}
         </span>
         <button
           type="button"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 font-semibold text-white"
+          className="panel-btn-ghost inline-flex shrink-0 items-center gap-1 px-3 py-1.5 font-semibold"
           onClick={onCancel}
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />

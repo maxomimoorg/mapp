@@ -899,3 +899,45 @@ main :is(button, a, input, [tabindex]):focus-visible {
     border-radius: 1.75rem;
   }
 }
+
+/* Local panel tokens: remain readable over both map themes. */
+:root {
+  --map-panel-bg: oklch(0.16 0.01 270 / 0.95);
+  --map-panel-text: oklch(0.98 0 0);
+  --map-panel-muted: oklch(0.76 0.01 270);
+  --map-panel-border: oklch(0.95 0 0 / 0.25);
+  --map-panel-cell: oklch(0.95 0 0 / 0.08);
+}
+.move-toolbar {
+  background: var(--map-panel-bg);
+  color: var(--map-panel-text);
+  border: 1px solid var(--map-panel-border);
+  box-shadow: var(--bookmark-action-shadow);
+}
+.directory-panel {
+  color: var(--map-panel-text);
+}
+.directory-muted {
+  color: var(--map-panel-muted);
+}
+.directory-row {
+  background: var(--map-panel-cell);
+  border-color: var(--map-panel-border);
+  color: var(--map-panel-text);
+}
+.directory-avatar {
+  background: var(--bookmark-save);
+}
+.directory-row .tag-cell-initial {
+  font-size: 0.6rem;
+}
+@media (max-width: 639px) {
+  .directory-row {
+    flex-wrap: wrap;
+    border-radius: 1.5rem;
+  }
+  .directory-row .directory-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

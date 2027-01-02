@@ -257,14 +257,7 @@ export async function buildXlsxWorkbook(
           ? catById.get(t.scopeId ?? "")?.name
           : "";
     const scope = ref ? t.scope : "global";
-    const row = tg.addRow([
-      t.name,
-      t.emoji,
-      t.color,
-      TAG_SCOPE_CELLS[scope],
-      ref ?? "",
-      t.type,
-    ]);
+    const row = tg.addRow([t.name, t.emoji, t.color, TAG_SCOPE_CELLS[scope], ref ?? "", t.type]);
     if (/^#[0-9a-f]{6}$/i.test(t.color)) {
       row.getCell(3).fill = {
         type: "pattern",

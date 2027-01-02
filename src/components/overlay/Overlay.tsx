@@ -3,8 +3,8 @@ import { useDialogAccessibility } from "@/lib/dialog-accessibility";
 import { swallowOpeningGesture } from "@/lib/gesture-guard";
 
 /** Pannello toccabile dal primo gesto; scarta solo il rilascio del gesto che l'ha aperto. */
-function useOpeningGestureGuard() {
-  useEffect(() => swallowOpeningGesture(), []);
+function useOpeningGestureGuard(active = true) {
+  useEffect(() => (active ? swallowOpeningGesture() : undefined), [active]);
 }
 
 /** Contenitore: foglio a scomparsa dal basso su mobile, riquadro flottante su desktop. */
@@ -14,6 +14,7 @@ export function Overlay({
   width = "20rem",
   framed = true,
   label = "Pannello mappa",
+  hidden = false,
   children,
 }: {
   onClose: () => void;
@@ -21,16 +22,20 @@ export function Overlay({
   width?: string;
   framed?: boolean;
   label?: string;
+  /** Preserva la bozza montata durante Sposta, ma disattiva focus e tastiera. */
+  hidden?: boolean;
   children: ReactNode;
 }) {
   // Il tasto Indietro qui è gestito dal router (parametri ?panel / ?edit).
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogAccessibility(dialogRef, onClose);
+  useDialogAccessibility(dialogRef, onClose, !hidden);
 
-  useOpeningGestureGuard();
+  useOpeningGestureGuard(!hidden);
 
   return (
     <div
+      style={hidden ? { display: "none" } : undefined}
+      aria-hidden={hidden || undefined}
       className="fixed inset-0 z-[2000] flex items-end justify-center bg-black/45 sm:items-center"
       onPointerDown={onClose}
     >

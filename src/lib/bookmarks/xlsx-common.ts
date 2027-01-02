@@ -25,7 +25,14 @@ export const BOOKMARK_HEADERS = [
 ] as const;
 
 /** Foglio «Tag»: la prima colonna resta il nome, come nel formato 2.0. */
-export const TAG_HEADERS = ["Tag", "Emoji", "Colore HEX", "Livello", "Riferimento", "Tipo"] as const;
+export const TAG_HEADERS = [
+  "Tag",
+  "Emoji",
+  "Colore HEX",
+  "Livello",
+  "Riferimento",
+  "Tipo",
+] as const;
 
 /** Livello di appartenenza come scritto nel foglio «Tag». */
 export const TAG_SCOPE_CELLS = {

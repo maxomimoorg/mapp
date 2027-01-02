@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, SlidersHorizontal, Settings, Undo2, Redo2 } from "lucide-react";
+import { Search, SlidersHorizontal, Settings, Undo2, Redo2, BookOpen } from "lucide-react";
 import { Toaster } from "sonner";
 import { useBookmarkStore } from "@/lib/bookmarks/store";
 import {
@@ -11,6 +11,15 @@ import {
 } from "@/lib/bookmarks/filter";
 import { DEFAULT_COLOR, safeColor, uid, type Bookmark } from "@/lib/bookmarks/types";
 
+import { bookmarkAvatar } from "@/lib/bookmarks/avatar";
+import {
+  DIRECTORY_SORTS,
+  loadDirectorySort,
+  saveDirectorySort,
+  type DirectorySort,
+} from "@/lib/bookmarks/directory";
+import { MoveMode } from "@/components/map/MoveMode";
+import { DirectoryPanel } from "@/components/overlay/DirectoryPanel";
 import { BookmarkEditor } from "@/components/bookmark/BookmarkEditor";
 import { SearchPanel } from "@/components/overlay/SearchPanel";
 import { FilterPanel } from "@/components/overlay/FilterPanel";
@@ -24,7 +33,7 @@ const MapView = lazy(() => import("@/components/map/MapView"));
 
 const MAP_THEME_KEY = "polimapp:map_theme";
 
-type PanelKind = "search" | "filter" | "options" | null;
+type PanelKind = "search" | "filter" | "options" | "directory" | null;
 
 /** Suggerimento in basso a destra: sbiadisce dopo 8 s, torna visibile al tocco o al passaggio del mouse. */
 function HintTip() {
@@ -69,6 +78,21 @@ export default function MapApp() {
   const navigate = useNavigate();
   const router = useRouter();
   const panel: PanelKind = search.panel ?? null;
+  const [moving, setMoving] = useState<{
+    bookmark: Bookmark;
+    apply: (lat: number, lng: number) => void;
+  } | null>(null);
+  const [autoMoveId, setAutoMoveId] = useState<string | null>(null);
+  const [preferredSort, setPreferredSort] = useState<DirectorySort>("alpha");
+  const directorySort = DIRECTORY_SORTS.includes(search.sort as DirectorySort)
+    ? (search.sort as DirectorySort)
+    : preferredSort;
+  const changeDirectory = useCallback(
+    (next: { q?: string; sort?: string }) => {
+      void navigate({ to: "/", search: (prev) => ({ ...prev, ...next }), replace: true });
+    },
+    [navigate],
+  );
   // Bozza del segnalibro aperto (serve per quelli nuovi, che non sono ancora salvati).
   const [draft, setDraft] = useState<Bookmark | null>(null);
   const editing: Bookmark | null = search.edit
@@ -97,7 +121,9 @@ export default function MapApp() {
       void navigate({
         to: "/",
         search: next,
-        replace: hasLayer,
+        replace:
+          hasLayer &&
+          !(router.state.location.search.panel === "directory" && next.panel === "filter"),
         state: (s) => ({ ...s, pmLayer: hasLayer ? ours : true }),
       });
     },
@@ -118,11 +144,13 @@ export default function MapApp() {
     [setLayer],
   );
   const apiRef = useRef<MapApi | null>(null);
+  const [mapApi, setMapApi] = useState<MapApi | null>(null);
   const [mapTheme, setMapTheme] = useState<MapTheme>("dark");
 
   // filtro persistente: caricato dopo l'idratazione, salvato a ogni modifica
   useEffect(() => {
     setFilter(loadFilter());
+    setPreferredSort(loadDirectorySort());
     try {
       const t = localStorage.getItem(MAP_THEME_KEY);
       if (t === "dark" || t === "bright") setMapTheme(t);
@@ -160,8 +188,11 @@ export default function MapApp() {
   }, []);
 
   const visible = useMemo(
-    () => store.data.bookmarks.filter((b) => matchesFilter(b, filter, store.categoriesById)),
-    [store.data.bookmarks, filter, store.categoriesById],
+    () =>
+      store.data.bookmarks.filter(
+        (b) => b.id !== moving?.bookmark.id && matchesFilter(b, filter, store.categoriesById),
+      ),
+    [store.data.bookmarks, filter, store.categoriesById, moving],
   );
 
   const colorOf = useCallback(
@@ -193,6 +224,17 @@ export default function MapApp() {
     [setEditing],
   );
 
+  const requestMove = useCallback(
+    (bookmark: Bookmark, apply: (lat: number, lng: number) => void) => {
+      if (!apiRef.current) return;
+      apiRef.current.clearPin();
+      apiRef.current.ensureVisible(bookmark.lat, bookmark.lng);
+      setAutoMoveId(null);
+      setMoving({ bookmark, apply });
+    },
+    [],
+  );
+
   return (
     <main className="relative h-dvh w-screen overflow-hidden bg-black">
       <h1 className="sr-only">MapP</h1>
@@ -210,8 +252,11 @@ export default function MapApp() {
           photoUrls={store.photoUrls}
           categoriesById={store.categoriesById}
           colorOf={colorOf}
-          onCreate={handleCreate}
+          onCreate={(lat, lng) => {
+            if (!moving) handleCreate(lat, lng);
+          }}
           onOpen={(id) => {
+            if (moving) return;
             const b = store.data.bookmarks.find((x) => x.id === id);
             if (b) {
               setEditing(b);
@@ -219,6 +264,7 @@ export default function MapApp() {
           }}
           onReady={(api) => {
             apiRef.current = api;
+            setMapApi(api);
           }}
         />
       </Suspense>
@@ -227,6 +273,7 @@ export default function MapApp() {
         <div className="custom-dark-bar flex-col pointer-events-auto">
           {(
             [
+              ["directory", BookOpen, "Rubrica"],
               ["search", Search, "Cerca"],
               ["filter", SlidersHorizontal, "Filtro"],
               ["options", Settings, "Opzioni"],
@@ -236,6 +283,7 @@ export default function MapApp() {
               key={kind}
               type="button"
               aria-label={label}
+              disabled={!!moving}
               className="float-btn pointer-events-auto"
               onClick={() => {
                 if (kind === "filter" || kind === "options") {
@@ -255,7 +303,7 @@ export default function MapApp() {
           <button
             type="button"
             aria-label="Annulla"
-            disabled={!store.canUndo}
+            disabled={!!moving || !store.canUndo}
             className="float-btn-sm pointer-events-auto"
             onClick={() => void store.undo()}
           >
@@ -264,7 +312,7 @@ export default function MapApp() {
           <button
             type="button"
             aria-label="Ripeti"
-            disabled={!store.canRedo}
+            disabled={!!moving || !store.canRedo}
             className="float-btn-sm pointer-events-auto"
             onClick={() => void store.redo()}
           >
@@ -273,7 +321,38 @@ export default function MapApp() {
         </div>
       </div>
 
-      {panel === "search" ? (
+      {panel === "directory" ? (
+        <Overlay onClose={() => setPanel(null)} width="42rem" label="Rubrica">
+          <DirectoryPanel
+            store={store}
+            filter={filter}
+            query={search.q ?? ""}
+            sort={directorySort}
+            onQuery={(q) => changeDirectory({ q })}
+            onSort={(sort) => {
+              setPreferredSort(sort);
+              saveDirectorySort(sort);
+              changeDirectory({ sort });
+            }}
+            onResetFilter={setFilter}
+            onFilters={() => setPanel("filter")}
+            onCreate={() => {
+              const center = apiRef.current?.getCenter();
+              if (center) handleCreate(center.lat, center.lng);
+            }}
+            onGoTo={(b) => {
+              apiRef.current?.flyTo(b.lat, b.lng);
+              setPanel(null);
+            }}
+            onEdit={setEditing}
+            onMove={(b) => {
+              setAutoMoveId(b.id);
+              setEditing(b);
+            }}
+            onClose={() => setPanel(null)}
+          />
+        </Overlay>
+      ) : panel === "search" ? (
         <SearchOverlay onClose={() => setPanel(null)} width="26rem">
           <SearchPanel
             store={store}
@@ -305,6 +384,7 @@ export default function MapApp() {
 
       {editing ? (
         <Overlay
+          hidden={!!moving}
           onClose={() => setEditing(null)}
           align="center"
           width="34rem"
@@ -312,6 +392,9 @@ export default function MapApp() {
           label="Modifica segnalibro"
         >
           <BookmarkEditor
+            key={editing.id}
+            onRequestMove={requestMove}
+            autoMove={autoMoveId === editing.id && !!mapApi}
             bookmark={editing}
             isNew={!store.data.bookmarks.some((b) => b.id === editing.id)}
             store={store}
@@ -320,6 +403,20 @@ export default function MapApp() {
         </Overlay>
       ) : null}
 
+      {moving && mapApi ? (
+        <MoveMode
+          api={mapApi}
+          lat={moving.bookmark.lat}
+          lng={moving.bookmark.lng}
+          avatar={bookmarkAvatar(moving.bookmark, store.categoriesById, store.photoUrls)}
+          color={colorOf(moving.bookmark)}
+          onCommit={(lat, lng) => {
+            moving.apply(lat, lng);
+            setMoving(null);
+          }}
+          onCancel={() => setMoving(null)}
+        />
+      ) : null}
       <HintTip />
       <Toaster position="top-center" theme="dark" />
     </main>

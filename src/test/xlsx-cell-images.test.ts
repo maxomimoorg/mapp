@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import { exportXlsxBytes } from "@/lib/bookmarks/xlsx-export";
 import { parseXlsxBackup } from "@/lib/bookmarks/xlsx-import";
-import { migrateBookmark, type AppData } from "@/lib/bookmarks/types";
+import { migrateBookmark, migrateTag, type AppData } from "@/lib/bookmarks/types";
 
 /** Finto JPG riconoscibile: header JPEG + etichetta. */
 const fakeJpg = (label: string) =>
@@ -162,10 +162,7 @@ describe("XLSX 2.0: round-trip dopo modifica manuale", () => {
     const full: AppData = {
       macros: [{ id: "m1", name: "Svago", emoji: "🎉" }],
       categories: [{ id: "c1", name: "Cibo", color: "#ff0000", emoji: "🍕", macroId: "m1" }],
-      tags: [
-        migrateTag({ id: "t1", name: "vista" }),
-        migrateTag({ id: "t2", name: "orfano" }),
-      ],
+      tags: [migrateTag({ id: "t1", name: "vista" }), migrateTag({ id: "t2", name: "orfano" })],
       bookmarks: [
         migrateBookmark({
           id: "aaaaaaaaaa01",

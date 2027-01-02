@@ -8,13 +8,15 @@ const title = "MapP — mappa offline dei tuoi luoghi";
 const description =
   "MapP: app installabile per salvare segnalibri sulla mappa: foto, categorie, tag, priorità e backup. Tutti i dati restano sul tuo dispositivo.";
 
-type Panel = "search" | "filter" | "options";
-const PANELS: Panel[] = ["search", "filter", "options"];
+type Panel = "search" | "filter" | "options" | "directory";
+const PANELS: Panel[] = ["search", "filter", "options", "directory"];
 
 /** Parametri URL dei pannelli: ?panel=filter oppure ?edit=ID-segnalibro. */
 export interface MapSearch {
   panel?: Panel | undefined;
   edit?: string | undefined;
+  q?: string | undefined;
+  sort?: string | undefined;
 }
 
 export const Route = createFileRoute("/")({
@@ -25,6 +27,8 @@ export const Route = createFileRoute("/")({
     return {
       panel: PANELS.includes(panel as Panel) ? (panel as Panel) : undefined,
       edit: typeof edit === "string" && edit ? edit : undefined,
+      q: typeof raw["q"] === "string" && raw["q"] ? raw["q"] : undefined,
+      sort: typeof raw["sort"] === "string" ? raw["sort"] : undefined,
     };
   },
   head: () => ({
@@ -43,8 +47,8 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   // La route fa da caricatore per MapApp.
-  // La gestione del trascinamento (onMove) va collegata all'interno di src/components/MapApp.tsx
-  // dove viene renderizzato il componente <MapView />.
+  // MapApp collega onRequestMove della scheda a MoveMode: la route mantiene
+  // ?edit mentre la scheda è temporaneamente nascosta, senza perdere la bozza.
   return (
     <ClientOnly
       fallback={

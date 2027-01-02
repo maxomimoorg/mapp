@@ -91,7 +91,9 @@ export function sanitizePlainText(value: unknown, max = 4000): string {
   // Nel testo semplice «<» è un carattere, non un tag: lo proteggiamo prima della pulizia.
   const escaped = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return notesToText(escaped.replace(/\r\n?/g, "\n").replace(/\n/g, "<br>"))
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .split("")
+    .filter((ch) => ch.charCodeAt(0) >= 32 || ch === "\n" || ch === "\t")
+    .join("")
     .slice(0, max);
 }
 

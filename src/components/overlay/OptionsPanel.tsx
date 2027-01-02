@@ -13,6 +13,7 @@ import { BACKUP_ACCEPT, readBackupFile } from "@/lib/bookmarks/backup-file";
 import { exportXlsx, type ExportProgress } from "@/lib/bookmarks/xlsx-export";
 import { Button } from "@/components/ui/button";
 import { assertReplacementBackup } from "@/lib/bookmarks/import-validation";
+import { exportJsonBackup } from "@/lib/bookmarks/json-backup";
 import type { MapTheme } from "@/components/map/layers/BasemapLayer";
 
 type Mode = "add" | "replace";
@@ -214,6 +215,12 @@ export function OptionsPanel({
         >
           Esporta XLSX
         </Button>
+        <button type="button" className="panel-btn-ghost w-full" disabled={!!busy} onClick={async () => {
+          setBusy("Preparazione JSON…");
+          try { download(await exportJsonBackup(store.data), `mapp-${today()}.json`); }
+          catch (err) { toast.error(errMsg(err, "Esportazione JSON non riuscita")); }
+          finally { setBusy(null); }
+        }}>Esporta JSON con foto</button>
         {exportProgress ? (
           <div className="space-y-1 py-1" aria-busy="true">
             <p role="status" className="text-xs">
@@ -229,7 +236,7 @@ export function OptionsPanel({
         ) : null}
 
         <p className="pt-2 text-[11px] uppercase tracking-wide text-white/50">
-          Importa backup XLSX
+          Importa backup XLSX / JSON / ZIP storico
         </p>
         <div
           className="flex gap-2"

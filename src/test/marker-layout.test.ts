@@ -29,7 +29,7 @@ describe("aggiornamenti dei marker durante il pan", () => {
       latLngToContainerPoint: () => ({ x: 10, y: 10 }),
       hasLayer: () => true,
     } as unknown as Leaflet.Map;
-    const layer = createMarkerLayer(L, map, { onTap: vi.fn(),});
+    const layer = createMarkerLayer(L, map, { onTap: vi.fn() });
     const bookmark = migrateBookmark({ id: "one", name: "Uno", lat: 45, lng: 10 });
     const input = {
       bookmarks: [bookmark],

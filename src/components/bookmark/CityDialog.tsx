@@ -38,7 +38,10 @@ export function CityDialog({
         </div>
 
         {status === "offline" ? (
-          <p role="status" className="pill-area flex gap-2 border border-white/20 px-3 py-2 text-xs">
+          <p
+            role="status"
+            className="pill-area flex gap-2 border border-white/20 px-3 py-2 text-xs"
+          >
             <WifiOff aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-move" />
             <span className="text-white/85">
               Sei offline: la città non viene aggiornata
