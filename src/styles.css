@@ -58,6 +58,8 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-move: var(--bookmark-move);
+  --color-on-move: var(--bookmark-on-move);
 }
 
 :root {
@@ -65,6 +67,8 @@
   --bookmark-on-delete: oklch(1 0 0);
   --bookmark-save: oklch(1 0 0);
   --bookmark-on-save: oklch(0.15 0 0);
+  --bookmark-move: oklch(0.65 0.28 354);
+  --bookmark-on-move: oklch(1 0 0);
   --bookmark-action-shadow: 0 -4px 14px oklch(0 0 0 / 0.25);
   --map-focus-ring: oklch(0.9 0.14 190);
   --radius: 0.625rem;
@@ -397,18 +401,6 @@ select.panel-input optgroup {
   user-select: none;
 }
 
-.leaflet-marker-icon.bm-dragging {
-  touch-action: none;
-  z-index: 1000 !important;
-}
-
-.leaflet-marker-icon.bm-dragging .bm-marker {
-  transform: scale(1.18);
-  box-shadow:
-    0 0 0 4px rgb(255 255 255 / 0.4),
-    0 8px 20px rgb(0 0 0 / 0.5);
-}
-
 html,
 body,
 .leaflet-container.leaflet-container {
@@ -620,7 +612,7 @@ body,
 .bookmark-action {
   width: 3.25rem;
   height: var(--bookmark-tab-height);
-  border-radius: 0.5rem 0.5rem 0 0;
+  border-radius: 9999px 9999px 0 0;
   pointer-events: auto;
   box-shadow: var(--bookmark-action-shadow);
 }
@@ -634,6 +626,12 @@ body,
 .bookmark-action-delete:hover {
   background-color: var(--bookmark-delete);
   color: var(--bookmark-on-delete);
+}
+
+.bookmark-action-move,
+.bookmark-action-move:hover {
+  background-color: var(--bookmark-move);
+  color: var(--bookmark-on-move);
 }
 
 .bookmark-action-save,
@@ -702,4 +700,202 @@ main :is(button, a, input, [tabindex]):focus-visible {
   line-height: 1;
   color: rgb(255 255 255 / 0.55);
   text-shadow: 0 0 3px #000;
+}
+
+/* ---------- Stile pillola: scheda segnalibro, Rubrica e popup ---------- */
+
+/* Riga singola: bordi arrotondati al massimo. */
+@utility pill {
+  border-radius: 9999px;
+}
+
+/* Area a più righe (note, elenchi): il raggio massimo che non taglia il contenuto. */
+@utility pill-area {
+  border-radius: 1.5rem;
+}
+
+@utility pill-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background-color: rgb(255 255 255 / 0.08);
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8125rem;
+  color: #fff;
+  text-align: left;
+}
+
+@utility pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  padding: 0.1rem 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.1rem;
+  color: rgb(255 255 255 / 0.9);
+}
+
+/* Cella di un tag nella griglia: emoji oppure iniziale su fondo colorato. */
+.tag-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background-color: rgb(255 255 255 / 0.08);
+  font-size: 1.05rem;
+  line-height: 1;
+  color: #fff;
+}
+
+.tag-cell-initial {
+  display: grid;
+  place-items: center;
+  width: 72%;
+  height: 72%;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--bookmark-on-save);
+}
+
+.tag-cell-add {
+  border-style: dashed;
+  color: rgb(255 255 255 / 0.8);
+}
+
+/* Pallino: il tag ha un appunto su questa scheda. */
+.tag-note-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--bookmark-move);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.8);
+}
+
+/* ---------- Modalità Sposta ---------- */
+
+.move-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  border-radius: 9999px;
+  will-change: transform;
+}
+
+.move-handle.is-dragging {
+  cursor: grabbing;
+  /* movimento fluido: l'immagine insegue il dito con un piccolo ritardo */
+  transition: transform 90ms ease-out;
+}
+
+.move-handle-inner {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background-color: #fff;
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--bookmark-move) 45%, transparent),
+    0 10px 24px rgb(0 0 0 / 0.55);
+  animation: move-float 1.6s ease-in-out infinite;
+}
+
+.move-handle.is-dragging .move-handle-inner {
+  animation: none;
+  transform: scale(1.08);
+}
+
+@keyframes move-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .move-handle-inner {
+    animation: none;
+  }
+  .move-handle.is-dragging {
+    transition: none;
+  }
+}
+
+/* X di precisione: due tratti fucsia incrociati, centrati sul punto. */
+.move-cross {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+}
+
+.move-cross::before,
+.move-cross::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 32px;
+  height: 3px;
+  margin: -1.5px 0 0 -16px;
+  border-radius: 9999px;
+  background-color: var(--bookmark-move);
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.9);
+}
+
+.move-cross::before {
+  transform: rotate(45deg);
+}
+
+.move-cross::after {
+  transform: rotate(-45deg);
+}
+
+/* Dentro la scheda, la Rubrica e i popup i controlli a riga singola diventano pillole. */
+.pill-ui .panel-input,
+.pill-ui .panel-btn,
+.pill-ui .panel-btn-ghost,
+.pill-ui .panel-btn-danger {
+  border-radius: 9999px;
+}
+
+.pill-ui .panel-input {
+  padding-inline: 1rem;
+}
+
+.pill-ui .panel-input.pill-area,
+.pill-ui textarea.panel-input {
+  border-radius: 1.5rem;
+}
+
+.sheet.pill-ui {
+  border-radius: 1.75rem 1.75rem 0 0;
+}
+
+@media (min-width: 640px) {
+  .sheet.pill-ui {
+    border-radius: 1.75rem;
+  }
 }

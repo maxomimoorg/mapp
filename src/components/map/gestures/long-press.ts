@@ -1,7 +1,7 @@
 // Logica dei gesti della mappa, separata da Leaflet così si può testare da sola.
 // Suggerimento: tenere la logica "pura" fuori dai componenti rende il codice più facile da provare.
 
-/** Durata della pressione prolungata (ms), uguale per creazione e trascinamento. */
+/** Durata della pressione prolungata (ms) che crea un nuovo segnalibro. */
 export const LONG_PRESS_MS = 1000;
 
 /** Oltre questo spostamento (px) la pressione diventa un trascinamento della mappa. */
@@ -23,10 +23,6 @@ export function classifyPointerTarget(target: EventTarget | null): GestureOwner 
   if (target.closest(MARKER_SELECTOR)) return "marker";
   if (target.closest(UI_SELECTOR)) return "ui";
   return "map";
-}
-
-export function canDragBookmark(b: unknown): boolean {
-  return Boolean(b);
 }
 
 export interface LongPress {

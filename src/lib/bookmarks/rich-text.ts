@@ -81,3 +81,34 @@ export function notesPreview(html: string, max = 1200): string {
   const text = notesToText(html);
   return text.length > max ? `${text.slice(0, max)}...` : text;
 }
+
+/**
+ * Testo semplice (appunti dei tag, città): passa dalla stessa pulizia delle note
+ * e ne tiene solo il testo, così nessun markup può arrivare ai dati salvati.
+ */
+export function sanitizePlainText(value: unknown, max = 4000): string {
+  if (typeof value !== "string") return "";
+  // Nel testo semplice «<» è un carattere, non un tag: lo proteggiamo prima della pulizia.
+  const escaped = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return notesToText(escaped.replace(/\r\n?/g, "\n").replace(/\n/g, "<br>"))
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .slice(0, max);
+}
+
+/** Nome di città: una sola riga, corta. */
+export function sanitizeCity(value: unknown): string {
+  return sanitizePlainText(value, 120).replace(/\s+/g, " ").trim();
+}
+
+/** Appunti per tag: solo i tag indicati, testo ripulito, voci vuote scartate. */
+export function sanitizeTagNotes(
+  notes: Record<string, string> | undefined,
+  tagIds: readonly string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of tagIds) {
+    const text = sanitizePlainText(notes?.[id]);
+    if (text) out[id] = text;
+  }
+  return out;
+}

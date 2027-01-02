@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LONG_PRESS_MS,
-  canDragBookmark,
   classifyPointerTarget,
   createLongPress,
 } from "@/components/map/gestures/long-press";
@@ -103,12 +102,5 @@ describe("pressione prolungata", () => {
     vi.advanceTimersByTime(LONG_PRESS_MS * 2);
     expect(onFire).not.toHaveBeenCalled();
     expect(press.isPending()).toBe(false);
-  });
-});
-
-describe("trascinamento dei marker", () => {
-  it("un marker esistente si trascina", () => {
-    expect(canDragBookmark({})).toBe(true);
-    expect(canDragBookmark(undefined)).toBe(false);
   });
 });

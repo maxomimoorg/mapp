@@ -50,3 +50,12 @@ export function priorityColor(priority: number): string {
   }
   return "rgb(6, 182, 212)";
 }
+
+/** Fascia di priorità per il raggruppamento della Rubrica (dalla più alta). */
+export function priorityBand(priority: number): { key: string; label: string; order: number } {
+  const p = Math.min(100, Math.max(0, priority ?? 0));
+  if (p >= 75) return { key: "high", label: "Alta (75–100)", order: 0 };
+  if (p >= 50) return { key: "mid", label: "Media (50–74)", order: 1 };
+  if (p >= 25) return { key: "low", label: "Bassa (25–49)", order: 2 };
+  return { key: "min", label: "Minima (0–24)", order: 3 };
+}

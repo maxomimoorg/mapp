@@ -5,13 +5,14 @@ import * as db from "./db";
 import {
   uid,
   safeColor,
+  migrateTag,
   type AppData,
   type Bookmark,
   type Category,
   type Macro,
   type Tag,
 } from "./types";
-import { sanitizeNotes } from "./rich-text";
+import { sanitizeCity, sanitizeNotes, sanitizeTagNotes } from "./rich-text";
 
 const EMPTY: AppData = { bookmarks: [], categories: [], tags: [], macros: [] };
 const HISTORY_LIMIT = 50;
@@ -206,7 +207,14 @@ export function useBookmarkStore() {
 
   const saveBookmark = useCallback(
     async (b: Bookmark) => {
-      const next = { ...b, notes: sanitizeNotes(b.notes), updatedAt: Date.now() };
+      const next: Bookmark = {
+        ...b,
+        notes: sanitizeNotes(b.notes),
+        city: sanitizeCity(b.city),
+        // Gli appunti esistono solo per i tag ancora presenti sulla scheda.
+        tagNotes: sanitizeTagNotes(b.tagNotes, b.tags),
+        updatedAt: Date.now(),
+      };
       await commit((d) => ({
         ...d,
         bookmarks: d.bookmarks.some((x) => x.id === next.id)
@@ -253,13 +261,16 @@ export function useBookmarkStore() {
     [commit],
   );
 
-  /** Elimina la macro; le sue categorie restano, senza macro. */
+  /** Elimina la macro; le sue categorie restano senza macro e i suoi tag diventano globali. */
   const removeMacro = useCallback(
     async (id: string) => {
       await commit((d) => ({
         ...d,
         macros: d.macros.filter((m) => m.id !== id),
         categories: d.categories.map((c) => (c.macroId === id ? { ...c, macroId: null } : c)),
+        tags: d.tags.map((t) =>
+          t.scope === "macro" && t.scopeId === id ? { ...t, scope: "global", scopeId: null } : t,
+        ),
       }));
     },
     [commit],
@@ -294,8 +305,8 @@ export function useBookmarkStore() {
   );
 
   const addTag = useCallback(
-    async (name: string) => {
-      const t: Tag = { id: uid(), name };
+    async (name: string, extra: Partial<Omit<Tag, "id" | "name">> = {}) => {
+      const t: Tag = migrateTag({ ...extra, id: uid(), name });
       await commit((d) => ({ ...d, tags: [...d.tags, t] }));
       return t;
     },
@@ -316,8 +327,9 @@ export function useBookmarkStore() {
 
   const updateTag = useCallback(
     async (t: Tag) => {
-      await commit((d) => ({ ...d, tags: d.tags.map((x) => (x.id === t.id ? t : x)) }));
-      return t;
+      const next = migrateTag(t);
+      await commit((d) => ({ ...d, tags: d.tags.map((x) => (x.id === t.id ? next : x)) }));
+      return next;
     },
     [commit],
   );
@@ -328,6 +340,10 @@ export function useBookmarkStore() {
         ...d,
         categories: d.categories.filter((c) => c.id !== id),
         bookmarks: d.bookmarks.map((b) => (b.categoryId === id ? { ...b, categoryId: null } : b)),
+        // I tag della categoria eliminata restano assegnabili: diventano globali.
+        tags: d.tags.map((t) =>
+          t.scope === "category" && t.scopeId === id ? { ...t, scope: "global", scopeId: null } : t,
+        ),
       }));
     },
     [commit],
@@ -339,7 +355,13 @@ export function useBookmarkStore() {
         ...d,
         tags: d.tags.filter((t) => t.id !== id),
         bookmarks: d.bookmarks.map((b) =>
-          b.tags.includes(id) ? { ...b, tags: b.tags.filter((x) => x !== id) } : b,
+          b.tags.includes(id) || id in b.tagNotes
+            ? {
+                ...b,
+                tags: b.tags.filter((x) => x !== id),
+                tagNotes: Object.fromEntries(Object.entries(b.tagNotes).filter(([k]) => k !== id)),
+              }
+            : b,
         ),
       }));
     },

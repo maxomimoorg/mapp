@@ -12,9 +12,23 @@ export interface Category {
   macroId: string | null;
 }
 
+/** Tipo di tag: enum pensato per estensioni future; per ora esiste solo il tag semplice. */
+export const TAG_TYPES = ["simple"] as const;
+export type TagType = (typeof TAG_TYPES)[number];
+
+/** Livello di appartenenza: un tag vale ovunque, per una macro o per una categoria. */
+export const TAG_SCOPES = ["global", "macro", "category"] as const;
+export type TagScope = (typeof TAG_SCOPES)[number];
+
 export interface Tag {
   id: string;
   name: string;
+  emoji: string;
+  color: string;
+  type: TagType;
+  scope: TagScope;
+  /** ID della macro o della categoria a cui il tag appartiene; null se globale. */
+  scopeId: string | null;
 }
 
 export interface Bookmark {
@@ -28,6 +42,10 @@ export interface Bookmark {
   tags: string[];
   photoId: string | null;
   address: string;
+  /** Ultima città calcolata dalle coordinate (vuota = non ancora nota). */
+  city: string;
+  /** Appunti specifici di questa scheda, uno per tag (chiave = ID del tag). */
+  tagNotes: Record<string, string>;
   createdAt: number;
   updatedAt: number;
 }
@@ -60,9 +78,20 @@ export function migrateBookmark(
     tags: Array.isArray(raw.tags) ? raw.tags : [],
     photoId: raw.photoId ?? fromFile,
     address: raw.address ?? "",
+    city: typeof raw.city === "string" ? raw.city : "",
+    tagNotes: migrateTagNotes(raw.tagNotes),
     createdAt,
     updatedAt: raw.updatedAt ?? createdAt,
   };
+}
+
+/** Tiene solo le coppie ID → testo non vuoto; qualunque altro valore viene scartato. */
+export function migrateTagNotes(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [id, note] of Object.entries(raw as Record<string, unknown>))
+    if (typeof note === "string" && note.trim()) out[id] = note;
+  return out;
 }
 
 export const DEFAULT_COLOR = "#9ca3af";
@@ -82,6 +111,27 @@ export function migrateCategory(raw: Partial<Category> & { id: string }): Catego
     color: safeColor(raw.color),
     emoji: typeof raw.emoji === "string" ? raw.emoji : "",
     macroId: raw.macroId ?? null,
+  };
+}
+
+/**
+ * Tag dei vecchi backup (solo id + nome): riceve valori predefiniti sicuri.
+ * Un livello sconosciuto o senza riferimento torna globale, così il tag resta sempre assegnabile.
+ */
+export function migrateTag(raw: Partial<Tag> & { id: string }): Tag {
+  const scope: TagScope = TAG_SCOPES.includes(raw.scope as TagScope)
+    ? (raw.scope as TagScope)
+    : "global";
+  const scopeId =
+    scope !== "global" && typeof raw.scopeId === "string" && raw.scopeId ? raw.scopeId : null;
+  return {
+    id: raw.id,
+    name: raw.name ?? "",
+    emoji: typeof raw.emoji === "string" ? raw.emoji : "",
+    color: safeColor(raw.color),
+    type: TAG_TYPES.includes(raw.type as TagType) ? (raw.type as TagType) : "simple",
+    scope: scopeId ? scope : "global",
+    scopeId,
   };
 }
 

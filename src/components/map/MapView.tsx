@@ -3,7 +3,7 @@
 // Il lavoro vero è delegato ai sottomoduli:
 //   layers/BasemapLayer   -> sfondo online (MapLibre) o offline (Natural Earth)
 //   layers/MarkerLayer    -> marker dei segnalibri e raggruppamento
-//   gestures/pointer-manager -> tap, pressione prolungata, trascinamento
+//   gestures/pointer-manager -> tap e pressione prolungata (nuovo segnalibro)
 //   controls/*            -> pulsanti React sopra la mappa
 import { useEffect, useRef, useState } from "react";
 import type * as LType from "leaflet";
@@ -19,6 +19,16 @@ export interface MapApi {
   showPin: (lat: number, lng: number) => void;
   clearPin: () => void;
   fitAll: () => void;
+  /** Centro attuale della mappa (per creare un segnalibro dalla Rubrica). */
+  getCenter: () => { lat: number; lng: number };
+  /** Porta il punto al centro solo se è fuori dall'area visibile (senza animazione). */
+  ensureVisible: (lat: number, lng: number) => void;
+  /** Coordinate geografiche → punto sullo schermo (clientX/clientY). */
+  project: (lat: number, lng: number) => { x: number; y: number };
+  /** Punto sullo schermo (clientX/clientY) → coordinate geografiche. */
+  unproject: (x: number, y: number) => { lat: number; lng: number };
+  /** Avvisa a ogni spostamento o zoom della mappa; restituisce la funzione per smettere. */
+  onViewChange: (listener: () => void) => () => void;
 }
 
 interface Props {
@@ -29,7 +39,6 @@ interface Props {
   onCreate: (lat: number, lng: number) => void;
   onOpen?: (id: string) => void;
   onSelect?: (bookmark: Bookmark) => void;
-  onMove?: (id: string, lat: number, lng: number) => void;
   onReady?: (api: MapApi) => void;
   categoryOrder?: string[];
   categories?: Category[];
@@ -105,10 +114,7 @@ export default function MapView(props: Props) {
       const basemap = createOnlineController(L, map, () => {}, mapTheme);
       setThemeRef.current = basemap.setTheme;
 
-      // Il livello marker chiede al gestore puntatori se scartare un click:
-      // usiamo una funzione "pigra" perché `pointers` viene creato subito dopo.
       const markers = createMarkerLayer(L, map, {
-        consumeClick: () => pointers.consumeClick(),
         onTap: (id) => {
           const p = propsRef.current;
           if (p.onOpen) return p.onOpen(id);
@@ -119,9 +125,7 @@ export default function MapView(props: Props) {
       const pointers = createPointerManager({
         L,
         map,
-        markers,
         onCreate: (lat, lng) => propsRef.current.onCreate(lat, lng),
-        onMove: (id, lat, lng) => propsRef.current.onMove?.(id, lat, lng),
       });
       markersRef.current = markers;
 
@@ -178,6 +182,30 @@ export default function MapView(props: Props) {
         showPin,
         clearPin,
         fitAll,
+        getCenter: () => {
+          const c = map.getCenter();
+          return { lat: c.lat, lng: c.lng };
+        },
+        ensureVisible: (lat, lng) => {
+          if (!map.getBounds().pad(-0.15).contains([lat, lng]))
+            map.setView([lat, lng], Math.max(map.getZoom(), 13), { animate: false });
+        },
+        project: (lat, lng) => {
+          const rect = map.getContainer().getBoundingClientRect();
+          const p = map.latLngToContainerPoint([lat, lng]);
+          return { x: p.x + rect.left, y: p.y + rect.top };
+        },
+        unproject: (x, y) => {
+          const rect = map.getContainer().getBoundingClientRect();
+          const ll = map.containerPointToLatLng(L.point(x - rect.left, y - rect.top));
+          return { lat: ll.lat, lng: ll.lng };
+        },
+        onViewChange: (listener) => {
+          map.on("move zoom viewreset resize", listener);
+          return () => {
+            map.off("move zoom viewreset resize", listener);
+          };
+        },
       });
       pushRef.current();
     })();

@@ -182,12 +182,21 @@ export async function geocodeAddress(
   return results[0] ?? null;
 }
 
-/** Indirizzo corrispondente a una coppia di coordinate. */
-export async function reverseGeocode(
+export interface ReversePlace {
+  /** Indirizzo completo restituito dal servizio. */
+  label: string | null;
+  /** Città (o paese/comune più vicino) delle coordinate; stringa vuota se sconosciuta. */
+  city: string;
+}
+
+const CITY_KEYS = ["city", "town", "village", "municipality", "hamlet", "suburb", "county"];
+
+/** Indirizzo e città di una coppia di coordinate (una sola richiesta a Nominatim). */
+export async function reverseGeocodePlace(
   lat: number,
   lng: number,
   signal?: AbortSignal,
-): Promise<string | null> {
+): Promise<ReversePlace | null> {
   const url = new URL("https://nominatim.openstreetmap.org/reverse");
   url.searchParams.set("lat", String(lat));
   url.searchParams.set("lon", String(lng));
@@ -195,6 +204,20 @@ export async function reverseGeocode(
   url.searchParams.set("accept-language", "it");
   const res = await fetch(url.toString(), { signal: signal ?? null });
   if (!res.ok) return null;
-  const json = (await res.json()) as { display_name?: string };
-  return json.display_name ?? null;
+  const json = (await res.json()) as {
+    display_name?: string;
+    address?: Record<string, string | undefined>;
+  };
+  const address = json.address ?? {};
+  const city = CITY_KEYS.map((k) => address[k]).find((v) => typeof v === "string" && v.trim());
+  return { label: json.display_name ?? null, city: city?.trim() ?? "" };
+}
+
+/** Indirizzo corrispondente a una coppia di coordinate. */
+export async function reverseGeocode(
+  lat: number,
+  lng: number,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  return (await reverseGeocodePlace(lat, lng, signal))?.label ?? null;
 }

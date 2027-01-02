@@ -163,8 +163,8 @@ describe("XLSX 2.0: round-trip dopo modifica manuale", () => {
       macros: [{ id: "m1", name: "Svago", emoji: "🎉" }],
       categories: [{ id: "c1", name: "Cibo", color: "#ff0000", emoji: "🍕", macroId: "m1" }],
       tags: [
-        { id: "t1", name: "vista" },
-        { id: "t2", name: "orfano" },
+        migrateTag({ id: "t1", name: "vista" }),
+        migrateTag({ id: "t2", name: "orfano" }),
       ],
       bookmarks: [
         migrateBookmark({

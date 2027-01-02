@@ -9,6 +9,8 @@ import {
   SHEET_LEGEND,
   SHEET_SETTINGS,
   SHEET_TAGS,
+  TAG_HEADERS,
+  TAG_SCOPE_CELLS,
   XLSX_FORMAT_VERSION,
   notesHtmlToText,
 } from "./xlsx-common";
@@ -73,6 +75,21 @@ function jpegDataUri(bytes: Uint8Array): string {
   return `data:image/jpeg;base64,${btoa(binary)}`;
 }
 
+/** Cella «Appunti tag»: oggetto JSON nome tag → appunto, nell'ordine dei tag della scheda. */
+export function tagNotesCell(
+  tagIds: readonly string[],
+  notes: Record<string, string> | undefined,
+  tagById: ReadonlyMap<string, { name: string }>,
+): string {
+  const out: Record<string, string> = {};
+  for (const id of tagIds) {
+    const name = tagById.get(id)?.name;
+    const note = notes?.[id]?.trim();
+    if (name && note) out[name] = note;
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : "";
+}
+
 const fmtCoord = (n: number) => n.toFixed(6);
 
 export async function buildXlsxWorkbook(
@@ -97,10 +114,10 @@ export async function buildXlsxWorkbook(
   ws.columns = BOOKMARK_HEADERS.map((h, i) => ({
     header: h,
     key: `c${i}`,
-    width: [38, 15, 28, 20, 18, 10, 24, 13, 13, 16, 28, 48, 22, 22][i] ?? 14,
+    width: [38, 15, 28, 20, 18, 10, 24, 13, 13, 16, 28, 48, 22, 22, 20, 48][i] ?? 14,
   }));
   ws.getRow(1).font = { bold: true };
-  ws.autoFilter = { from: "A1", to: "N1" };
+  ws.autoFilter = { from: "A1", to: "P1" };
   const total = data.bookmarks.length;
   let i = 0;
   let photosDone = 0;
@@ -129,9 +146,12 @@ export async function buildXlsxWorkbook(
       notesHtmlToText(b.notes),
       new Date(b.updatedAt).toISOString(),
       new Date(b.createdAt).toISOString(),
+      b.city ?? "",
+      tagNotesCell(b.tags, b.tagNotes, tagById),
     ]);
     row.alignment = { vertical: "middle" };
     row.getCell(12).alignment = { wrapText: true, vertical: "top" };
+    row.getCell(16).alignment = { wrapText: true, vertical: "top" };
     row.getCell(8).numFmt = "0.000000";
     row.getCell(9).numFmt = "0.000000";
     if (b.photoId) {
@@ -222,10 +242,37 @@ export async function buildXlsxWorkbook(
 
   // 3. Tag
   const tg = wb.addWorksheet(SHEET_TAGS, { views: [{ state: "frozen", ySplit: 1 }] });
-  tg.columns = [{ header: "Tag", key: "t", width: 30 }];
+  tg.columns = TAG_HEADERS.map((h, idx) => ({
+    header: h,
+    key: `t${idx}`,
+    width: [30, 10, 12, 12, 28, 10][idx] ?? 14,
+  }));
   tg.getRow(1).font = { bold: true };
-  for (const t of [...data.tags].sort((a, b) => a.name.localeCompare(b.name, "it")))
-    tg.addRow([t.name]);
+  for (const t of [...data.tags].sort((a, b) => a.name.localeCompare(b.name, "it"))) {
+    // Il riferimento è il nome (leggibile e modificabile a mano), come per le categorie.
+    const ref =
+      t.scope === "macro"
+        ? macroById.get(t.scopeId ?? "")?.name
+        : t.scope === "category"
+          ? catById.get(t.scopeId ?? "")?.name
+          : "";
+    const scope = ref ? t.scope : "global";
+    const row = tg.addRow([
+      t.name,
+      t.emoji,
+      t.color,
+      TAG_SCOPE_CELLS[scope],
+      ref ?? "",
+      t.type,
+    ]);
+    if (/^#[0-9a-f]{6}$/i.test(t.color)) {
+      row.getCell(3).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: `FF${t.color.slice(1).toUpperCase()}` },
+      };
+    }
+  }
 
   // Metadati del formato (scheda nascosta, non serve modificarla)
   const st = wb.addWorksheet(SHEET_SETTINGS, { state: "hidden" });

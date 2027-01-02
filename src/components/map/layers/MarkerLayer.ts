@@ -18,10 +18,8 @@ export interface MarkerRenderInput {
 }
 
 export interface MarkerLayerHandlers {
-  /** Tocco breve su un marker (già filtrato dai drag appena finiti). */
+  /** Tocco breve su un marker. */
   onTap: (id: string) => void;
-  /** true se il click va ignorato perché arriva subito dopo un trascinamento. */
-  consumeClick: () => boolean;
 }
 
 export interface MarkerLayer {
@@ -32,12 +30,6 @@ export interface MarkerLayer {
   /** Dato un elemento DOM toccato, trova l'id del segnalibro. */
   idFromTarget: (target: EventTarget | null) => string | null;
   getBookmark: (id: string) => Bookmark | undefined;
-  /** Sposta visivamente un marker (durante il drag). */
-  moveTo: (id: string, lat: number, lng: number) => void;
-  /** Riporta il marker alla posizione salvata (drag annullato). */
-  restore: (id: string) => void;
-  getLatLng: (id: string) => { lat: number; lng: number } | null;
-  setDragging: (id: string, on: boolean) => void;
   allPoints: () => [number, number][];
   dispose: () => void;
 }
@@ -136,7 +128,6 @@ export function createMarkerLayer(
     signatures.set(b.id, signature(b, 0));
     marker.on("click", (event: LType.LeafletMouseEvent) => {
       if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
-      if (handlers.consumeClick()) return;
       if (zoomToGroup(b.id)) return;
       handlers.onTap(b.id);
     });
@@ -242,20 +233,6 @@ export function createMarkerLayer(
       return null;
     },
     getBookmark,
-    moveTo(id, lat, lng) {
-      markers.get(id)?.setLatLng([lat, lng]);
-    },
-    restore(id) {
-      const b = getBookmark(id);
-      if (b) markers.get(id)?.setLatLng([b.lat, b.lng]);
-    },
-    getLatLng(id) {
-      const ll = markers.get(id)?.getLatLng();
-      return ll ? { lat: ll.lat, lng: ll.lng } : null;
-    },
-    setDragging(id, on) {
-      markers.get(id)?.getElement()?.classList.toggle("bm-dragging", on);
-    },
     allPoints: () => input.bookmarks.map((b) => [b.lat, b.lng] as [number, number]),
     dispose() {
       if (raf !== null) cancelAnimationFrame(raf);

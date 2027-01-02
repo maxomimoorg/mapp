@@ -3,6 +3,7 @@ import {
   migrateBookmark,
   migrateCategory,
   migrateMacro,
+  migrateTag,
   type AppData,
   type Bookmark,
   type Category,
@@ -46,7 +47,7 @@ export async function loadAll(): Promise<AppData> {
   return {
     bookmarks: (bookmarks as Array<Partial<Bookmark> & { id: string }>).map(migrateBookmark),
     categories: (categories as Array<Partial<Category> & { id: string }>).map(migrateCategory),
-    tags: tags as Tag[],
+    tags: (tags as Array<Partial<Tag> & { id: string }>).map(migrateTag),
     macros: (macros as Array<Partial<Macro> & { id: string }>).map(migrateMacro),
   };
 }

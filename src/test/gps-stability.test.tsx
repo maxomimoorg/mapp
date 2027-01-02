@@ -59,7 +59,6 @@ beforeEach(async () => {
       colorOf={() => ""}
       onCreate={vi.fn()}
       onOpen={vi.fn()}
-      onMove={vi.fn()}
       onReady={vi.fn()}
       categoryOrder={[]}
     />,

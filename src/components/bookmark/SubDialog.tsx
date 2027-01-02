@@ -43,8 +43,8 @@ export function SubDialog({
         className="relative w-full sm:w-auto"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <div className="sheet p-4 sm:w-[var(--sheet-w)]" style={{ ["--sheet-w" as string]: width }}>
-          {title ? <p className="mb-3 text-sm font-semibold text-white/90">{title}</p> : null}
+        <div className="sheet pill-ui p-4 sm:w-[var(--sheet-w)]" style={{ ["--sheet-w" as string]: width }}>
+          {title ? <p className="mb-3 px-1 text-sm font-semibold text-white/90">{title}</p> : null}
           {children}
         </div>
       </div>
@@ -56,17 +56,19 @@ export function SubDialog({
 /** Conferma riusabile per le eliminazioni. */
 export function ConfirmDialog({
   message,
+  title = "Conferma eliminazione",
   confirmLabel = "Elimina",
   onConfirm,
   onCancel,
 }: {
   message: string;
+  title?: string;
   confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
-    <SubDialog onClose={onCancel} width="22rem" title="Conferma eliminazione">
+    <SubDialog onClose={onCancel} width="22rem" title={title}>
       <p className="mb-4 text-sm text-white/90">{message}</p>
       <div className="flex gap-2">
         <Button

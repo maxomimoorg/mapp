@@ -1,5 +1,6 @@
 import {
   isRecognizedId,
+  migrateTag,
   safeColor,
   uid,
   type AppData,
@@ -8,7 +9,7 @@ import {
   type Macro,
   type Tag,
 } from "./types";
-import { sanitizeNotes } from "./rich-text";
+import { sanitizeCity, sanitizeNotes, sanitizeTagNotes } from "./rich-text";
 
 /** Segnalibro letto da un file di backup: riferimenti alla tassonomia del file, foto opzionale. */
 export interface IncomingBookmark extends Omit<Bookmark, "photoId"> {
@@ -174,7 +175,18 @@ export function planMerge(existing: AppData, incoming: IncomingBackup): MergePla
       summary.warnings.push(`Tag «${t.name}» ambiguo: più tag hanno questo nome, non assegnato.`);
     } else if (!normName(t.name)) tagMap.set(t.id, null);
     else {
-      const nt: Tag = { id: freshId(t.id), name: t.name.trim() };
+      // Il livello segue la macro/categoria del file; se il riferimento non si risolve torna globale.
+      const scopeId =
+        t.scope === "macro"
+          ? (macroMap.get(t.scopeId ?? "") ?? null)
+          : t.scope === "category"
+            ? (catMap.get(t.scopeId ?? "") ?? null)
+            : null;
+      if (t.scope !== "global" && !scopeId)
+        summary.warnings.push(
+          `Tag «${t.name}»: ${t.scope === "macro" ? "macro" : "categoria"} di appartenenza non trovata, importato come globale.`,
+        );
+      const nt: Tag = migrateTag({ ...t, id: freshId(t.id), name: t.name.trim(), scopeId });
       tags.push(nt);
       tagByName.set(normName(nt.name), [nt]);
       tagMap.set(t.id, nt.id);
@@ -207,6 +219,12 @@ export function planMerge(existing: AppData, incoming: IncomingBackup): MergePla
     const bTags = [
       ...new Set(ib.tags.map((t) => tagMap.get(t) ?? null).filter((t): t is string => !!t)),
     ];
+    // Gli appunti seguono il tag: la chiave del file diventa l'ID definitivo.
+    const notesByTag: Record<string, string> = {};
+    for (const [fileTagId, note] of Object.entries(ib.tagNotes ?? {})) {
+      const tagId = tagMap.get(fileTagId);
+      if (tagId && !notesByTag[tagId]) notesByTag[tagId] = note;
+    }
     const b: Bookmark = {
       id,
       name: ib.name,
@@ -218,6 +236,8 @@ export function planMerge(existing: AppData, incoming: IncomingBackup): MergePla
       tags: bTags,
       photoId: photo?.id ?? null,
       address: ib.address,
+      city: sanitizeCity(ib.city),
+      tagNotes: sanitizeTagNotes(notesByTag, bTags),
       createdAt: ib.createdAt,
       updatedAt: ib.updatedAt,
     };
@@ -262,6 +282,7 @@ export function resolveConflicts(plan: MergePlan, choice: ConflictChoice): Merge
       return {
         ...c.incoming,
         address: c.incoming.address || b.address,
+        city: c.incoming.city || b.city,
         photoId: c.incoming.photoId ?? b.photoId,
       };
     });

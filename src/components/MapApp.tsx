@@ -54,7 +54,7 @@ function HintTip() {
       onPointerDown={arm}
     >
       Clic destro o pressione prolungata su uno spazio libero: nuovo segnalibro. Tocca un marker per
-      modificarlo, tienilo premuto 1 secondo per spostarlo.
+      modificarlo.
     </p>
   );
 }
@@ -184,22 +184,13 @@ export default function MapApp() {
         tags: [],
         photoId: null,
         address: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        city: "",
+        tagNotes: {},
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
     },
     [setEditing],
-  );
-
-  const handleMove = useCallback(
-    async (id: string, lat: number, lng: number) => {
-      const b = store.data.bookmarks.find((x) => x.id === id);
-      if (!b) return;
-      const address = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-      // se il salvataggio fallisce il marker torna nella posizione salvata
-      await store.saveBookmark({ ...b, lat, lng, address }).catch(() => undefined);
-    },
-    [store],
   );
 
   return (
@@ -226,7 +217,6 @@ export default function MapApp() {
               setEditing(b);
             }
           }}
-          onMove={handleMove}
           onReady={(api) => {
             apiRef.current = api;
           }}

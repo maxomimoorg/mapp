@@ -24,6 +24,8 @@ const bookmark: Bookmark = {
   tags: [],
   photoId: null,
   address: "Roma",
+  city: "Roma",
+  tagNotes: {},
   createdAt: 1,
   updatedAt: 1,
 };

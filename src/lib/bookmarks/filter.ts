@@ -78,3 +78,13 @@ export function toggleMacro(f: FilterState, macroId: string): FilterState {
     excludedMacros: ex.includes(macroId) ? ex.filter((x) => x !== macroId) : [...ex, macroId],
   };
 }
+
+/** Vero se il filtro nasconde qualcosa: serve per l'indicatore «filtri attivi». */
+export function isFilterActive(f: FilterState): boolean {
+  return (
+    f.excludedCategories.length > 0 ||
+    f.excludedTags.length > 0 ||
+    (f.excludedMacros ?? []).length > 0 ||
+    (f.priorityMode === "gt" ? f.priority > 0 : f.priority < 100)
+  );
+}

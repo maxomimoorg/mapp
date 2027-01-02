@@ -1,8 +1,16 @@
 import type ExcelJS from "exceljs";
 import { emptySummary, normName, type IncomingBackup, type IncomingBookmark } from "./merge";
 import { browserJpegNormalizer, type JpegNormalizer } from "./photo-format";
-import { safeColor, type Category, type Macro, type Tag } from "./types";
-import { sanitizeNotes } from "./rich-text";
+import {
+  DEFAULT_COLOR,
+  migrateTag,
+  safeColor,
+  type Category,
+  type Macro,
+  type Tag,
+  type TagScope,
+} from "./types";
+import { sanitizeCity, sanitizeNotes, sanitizePlainText } from "./rich-text";
 import { IMPORT_LIMITS, assertImportSize, assertUniqueTaxonomyIds } from "./import-validation";
 import {
   SHEET_BOOKMARKS,
@@ -167,7 +175,39 @@ const HEADER_KEYS: Record<string, string> = {
   // la vecchia colonna "Blocco" non è mappata: viene ignorata in silenzio
   "data creazione": "createdAt",
   "data modifica": "updatedAt",
+  città: "city",
+  citta: "city",
+  "appunti tag": "tagNotes",
 };
+
+const TAG_SCOPE_BY_CELL: Record<string, TagScope> = {
+  globale: "global",
+  global: "global",
+  macro: "macro",
+  categoria: "category",
+  category: "category",
+};
+
+/**
+ * Cella «Appunti tag»: oggetto JSON nome tag → appunto.
+ * null = contenuto non leggibile (la riga viene segnalata, gli altri dati restano).
+ */
+export function parseTagNotesCell(text: string): Record<string, string> | null {
+  const s = text.trim();
+  if (!s) return {};
+  try {
+    const parsed: unknown = JSON.parse(s);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out: Record<string, string> = {};
+    for (const [name, note] of Object.entries(parsed as Record<string, unknown>)) {
+      const clean = typeof note === "string" ? sanitizePlainText(note) : "";
+      if (name.trim() && clean) out[name.trim()] = clean;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
 
 /** Numero con virgola italiana o punto inglese. */
 function num(s: string): number | null {
@@ -403,7 +443,8 @@ export async function parseXlsxBackup(
     const key = normName(tn);
     let t = tagByName.get(key);
     if (!t) {
-      t = { id: `x-tag-${tags.length + 1}`, name: tn };
+      // Tag dei file precedenti (solo nome): valori predefiniti sicuri.
+      t = migrateTag({ id: `x-tag-${tags.length + 1}`, name: tn });
       tags.push(t);
       tagByName.set(key, t);
     }
@@ -412,9 +453,64 @@ export async function parseXlsxBackup(
   // Scheda «Tag»: anche i tag non usati da nessun segnalibro vengono importati
   const tg = findSheet(wb, SHEET_TAGS);
   if (tg) {
+    // Colonne facoltative del formato 2.1; il nome resta sempre nella prima colonna.
+    const tcol: Record<string, number> = {};
+    tg.getRow(1).eachCell({ includeEmpty: false }, (cell, n) => {
+      const h = normName(cellText(cell.value));
+      const k =
+        h === "emoji"
+          ? "emoji"
+          : h.startsWith("colore")
+            ? "color"
+            : h === "livello"
+              ? "scope"
+              : h === "riferimento"
+                ? "ref"
+                : h === "tipo"
+                  ? "type"
+                  : null;
+      if (k && n > 1 && !tcol[k]) tcol[k] = n;
+    });
     for (let r = 2; r <= tg.rowCount; r++) {
-      const tn = cellText(tg.getRow(r).getCell(1).value).trim();
-      if (tn) addTag(tn);
+      const row = tg.getRow(r);
+      const tn = cellText(row.getCell(1).value).trim();
+      if (!tn) continue;
+      const known = tagByName.has(normName(tn));
+      const t = addTag(tn);
+      if (known) continue; // nome ripetuto: vale la prima riga
+      const get = (k: string) => (tcol[k] ? cellText(row.getCell(tcol[k]).value).trim() : "");
+      t.emoji = get("emoji");
+      const colorRaw = get("color");
+      t.color = colorRaw ? safeColor(colorRaw) : DEFAULT_COLOR;
+      if (colorRaw && t.color !== colorRaw.toLowerCase())
+        summary.warnings.push(`Tag «${tn}»: colore non valido, usato il grigio predefinito.`);
+      const typeRaw = get("type").toLowerCase();
+      if (typeRaw && typeRaw !== "simple" && typeRaw !== "semplice")
+        summary.warnings.push(`Tag «${tn}»: tipo «${typeRaw}» non riconosciuto, usato «simple».`);
+      const scopeRaw = normName(get("scope"));
+      const scope = scopeRaw ? TAG_SCOPE_BY_CELL[scopeRaw] : "global";
+      if (!scope) {
+        summary.warnings.push(`Tag «${tn}»: livello «${scopeRaw}» non riconosciuto, usato globale.`);
+        continue;
+      }
+      if (scope === "global") continue;
+      const ref = get("ref");
+      const key = normName(ref);
+      // Riferimento per nome (come esportato) oppure per ID della scheda «Categorie e Macro».
+      const target =
+        scope === "macro"
+          ? (macroByName.get(key) ?? macros.find((m) => m.id === ref))
+          : ambiguousCats.has(key)
+            ? undefined
+            : (catByName.get(key) ?? categories.find((c) => c.id === ref));
+      if (!target) {
+        summary.warnings.push(
+          `Tag «${tn}»: ${scope === "macro" ? "macro" : "categoria"} «${ref}» non trovata, importato come globale.`,
+        );
+        continue;
+      }
+      t.scope = scope;
+      t.scopeId = target.id;
     }
   }
   const knownTagNames = tags.map((t) => t.name);
@@ -527,6 +623,17 @@ export async function parseXlsxBackup(
       }
     }
 
+    // Appunti per tag: la chiave è il nome del tag; un appunto aggiunge il tag alla scheda se manca.
+    const tagNotes: Record<string, string> = {};
+    const notesByName = parseTagNotesCell(cellText(v("tagNotes")));
+    if (notesByName === null) problems.push("appunti dei tag non leggibili (ignorati)");
+    else
+      for (const [tn, note] of Object.entries(notesByName)) {
+        const tagId = addTag(tn).id;
+        if (!tagIds.includes(tagId)) tagIds.push(tagId);
+        tagNotes[tagId] = note;
+      }
+
     const notesRaw = cellText(v("notes"));
     if (problems.length) {
       summary.partialRows++;
@@ -544,6 +651,8 @@ export async function parseXlsxBackup(
       priority,
       tags: tagIds,
       address: "",
+      city: sanitizeCity(cellText(v("city"))),
+      tagNotes,
       createdAt,
       updatedAt,
       label,

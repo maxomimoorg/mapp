@@ -1,107 +1,11 @@
 [
-  {
-    "capability": "code",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Import exact snapshot; retain editor tooling",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "assets",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Physical local icons and Natural Earth GeoJSON",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "schema",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Local IndexedDB only; no cloud schema",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "records",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "User browser data not part of repository; never overwrite",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "auth identities",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "No accounts",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "authorization",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Local-only app",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "uploaded file bytes",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Photos remain local IndexedDB",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "external providers",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "Leaflet, OpenFreeMap, existing Photon/Nominatim",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "public endpoints",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "No application API",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "callbacks",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "None",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "webhooks",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "None",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "schedules",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "None",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "secrets",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "No keys required",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "cutover",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "User manages export and hosting; no push",
-    "status": "preserved",
-    "next_action": null
-  },
-  {
-    "capability": "verification",
-    "source": "GitHub beta @ 595fcd08a694869cc156d2c99bf85e2cb20daad8",
-    "outcome": "173 tests; lint/format/platform build OK; editor and both static builds OK; sanitized builds both bases OK; browser preview and offline scope/navigation/local data/coordinate/Plus Code/full URL verified. Live hosting, GitHub Actions and phone installation not exercised.",
-    "status": "verified",
-    "next_action": null
-  }
+  {"capability":"code","source":"github maxomimoorg/mapp@beta (cdbb9f2)","outcome":"migrate","status":"in_progress","next_action":"copy source, install, verify tests/build"},
+  {"capability":"schema","source":"absent (IndexedDB/localStorage only)","outcome":"not_applicable","status":"verified","next_action":"none"},
+  {"capability":"records","source":"user device only (XLSX/JSON backups)","outcome":"not_applicable","status":"verified","next_action":"none"},
+  {"capability":"auth","source":"absent","outcome":"not_applicable","status":"verified","next_action":"none"},
+  {"capability":"external providers","source":"OpenFreeMap tiles, reverse geocoding (keyless)","outcome":"preserve","status":"in_progress","next_action":"verify in browser"},
+  {"capability":"offline service worker","source":"public/sw.js + config/offline-shell.ts","outcome":"preserve","status":"in_progress","next_action":"verify static builds"},
+  {"capability":"static hosting builds","source":"Cloudflare Pages / and GitHub Pages /mapp/","outcome":"preserve","status":"in_progress","next_action":"run both builds"},
+  {"capability":"github workflows","source":".github/workflows","outcome":"preserve","status":"copied","next_action":"owner runs them after export"},
+  {"capability":"secrets","source":"none","outcome":"not_applicable","status":"verified","next_action":"none"}
 ]

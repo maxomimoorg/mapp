@@ -1,57 +1,84 @@
 import { bookmarkAvatar } from "@/lib/bookmarks/avatar";
 import { BookmarkAvatarContent } from "./BookmarkAvatar";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, LoaderCircle, Pencil, Save, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle, MapPin, Move, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
 import { PhotoEditor } from "./PhotoEditor";
 import { NotesDialog } from "./NotesDialog";
 import { CategoryDialog } from "./CategoryDialog";
 import { TagDialog } from "./TagDialog";
-import { ConfirmDialog } from "./SubDialog";
+import { TagNoteDialog } from "./TagNoteDialog";
+import { TagGlyph } from "./TagGlyph";
+import { CityDialog, type CityStatus } from "./CityDialog";
+import { ConfirmDialog, SubDialog } from "./SubDialog";
 import { useBackLayer } from "@/lib/back-stack";
 import type { BookmarkStore } from "@/lib/bookmarks/store";
 import { safeColor, type Bookmark } from "@/lib/bookmarks/types";
 import { priorityColor, priorityStyle } from "@/lib/bookmarks/priority";
-import { notesPreview } from "@/lib/bookmarks/rich-text";
-import { decodePlusCode, encodePlusCode, parseLocation } from "@/lib/bookmarks/parse-location";
+import { notesPreview, sanitizePlainText } from "@/lib/bookmarks/rich-text";
+import { cityLabel, lookupCity } from "@/lib/bookmarks/city";
+import { orphanedTags, tagNoteEntries, withoutTags } from "@/lib/bookmarks/tags";
+
+const coordKey = (lat: number, lng: number) => `${lat.toFixed(6)},${lng.toFixed(6)}`;
 
 export function BookmarkEditor({
   bookmark,
   store,
   onClose,
   isNew = false,
+  onRequestMove,
+  autoMove = false,
 }: {
   bookmark: Bookmark;
   store: BookmarkStore;
   onClose: () => void;
   isNew?: boolean;
+  /**
+   * Avvia la modalità «Sposta»: la scheda viene nascosta e `apply` riceve le
+   * nuove coordinate al rilascio. Se l'utente annulla, `apply` non viene chiamata.
+   */
+  onRequestMove?: (draft: Bookmark, apply: (lat: number, lng: number) => void) => void;
+  /** Entra subito in modalità «Sposta» (azione rapida della Rubrica). */
+  autoMove?: boolean;
 }) {
   const [draft, setDraft] = useState<Bookmark>(bookmark);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoMenu, setPhotoMenu] = useState(false);
   const [lightbox, setLightbox] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingName, setEditingName] = useState(false);
-  const [dialog, setDialog] = useState<"notes" | "category" | "tags" | null>(null);
+  const [dialog, setDialog] = useState<"notes" | "category" | "tags" | "city" | null>(null);
+  const [tagNoteId, setTagNoteId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Cambio categoria in sospeso: alcuni tag della scheda non sono previsti dalla nuova categoria.
+  const [pendingCategory, setPendingCategory] = useState<{
+    categoryId: string | null;
+    tagIds: string[];
+  } | null>(null);
+  const [cityStatus, setCityStatus] = useState<CityStatus>("idle");
+  const [cityRetry, setCityRetry] = useState(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // Coordinate per cui la città è già nota: evita richieste ripetute.
+  const cityKey = useRef<string | null>(
+    isNew || !bookmark.city ? null : coordKey(bookmark.lat, bookmark.lng),
+  );
 
-  // Livelli interni dell'editor: menu foto, foto ingrandita e ritaglio foto.
+  // Livelli interni dell'editor: foto ingrandita e ritaglio foto.
   // Gli hook vanno chiamati sempre, nello stesso ordine: per questo stanno in alto.
-  useBackLayer(photoMenu, () => setPhotoMenu(false));
   useBackLayer(lightbox, () => setLightbox(false));
   useBackLayer(photoFile !== null, () => setPhotoFile(null));
 
-  const { tags } = store.data;
+  const { tags, macros, categories } = store.data;
   const photoUrl = draft.photoId ? store.photoUrls[draft.photoId] : undefined;
   const category = draft.categoryId ? store.categoriesById[draft.categoryId] : undefined;
+  const macro = category?.macroId ? macros.find((m) => m.id === category.macroId) : undefined;
   const avatar = bookmarkAvatar(draft, store.categoriesById, store.photoUrls);
   const ringColor = safeColor(category?.color);
   const style = useMemo(() => priorityStyle(draft.priority), [draft.priority]);
   const selectedTags = draft.tags
     .map((id) => tags.find((t) => t.id === id))
     .filter((t): t is NonNullable<typeof t> => Boolean(t));
+  const noteEntries = tagNoteEntries(draft, tags);
+  const noteTag = tagNoteId ? tags.find((t) => t.id === tagNoteId) : undefined;
   const preview = notesPreview(draft.notes ?? "");
   const releasePendingPhoto = store.releasePendingPhoto;
   useEffect(() => {
@@ -61,12 +88,59 @@ export function BookmarkEditor({
     };
   }, [draft.photoId, releasePendingPhoto]);
 
-  // Aggiorna lat/lng (e l'indirizzo testuale) da entrambi i riquadri posizione.
-  const updateLocation = (lat: number, lng: number) =>
-    setDraft((d) => ({ ...d, lat, lng, address: `${lat.toFixed(6)}, ${lng.toFixed(6)}` }));
+  // Aggiorna lat/lng (e l'indirizzo testuale): popup posizione e modalità Sposta.
+  const updateLocation = useCallback(
+    (lat: number, lng: number) =>
+      setDraft((d) => ({ ...d, lat, lng, address: `${lat.toFixed(6)}, ${lng.toFixed(6)}` })),
+    [],
+  );
 
-  // Stato dei dialoghi: un solo valore `dialog` ("notes" | "category" | "tags" | null)
-  // garantisce che sia aperto al massimo un dialogo alla volta; null = nessuno.
+  // Città: calcolata alla creazione e a ogni cambio di posizione. Offline (o se il
+  // servizio non risponde) resta l'ultima città salvata; al ritorno della rete si riprova.
+  useEffect(() => {
+    const key = coordKey(draft.lat, draft.lng);
+    if (cityKey.current === key) return;
+    const ctrl = new AbortController();
+    setCityStatus("loading");
+    lookupCity(draft.lat, draft.lng, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        if (res.status === "ok") {
+          cityKey.current = key;
+          setDraft((d) => ({ ...d, city: res.city }));
+          setCityStatus("idle");
+        } else setCityStatus(res.status);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [draft.lat, draft.lng, cityRetry]);
+
+  useEffect(() => {
+    const retry = () => setCityRetry((n) => n + 1);
+    const offline = () => setCityStatus((s) => (s === "idle" ? s : "offline"));
+    window.addEventListener("online", retry);
+    window.addEventListener("offline", offline);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("offline", offline);
+    };
+  }, []);
+
+  const startMove = useCallback(() => {
+    setDialog(null);
+    onRequestMove?.(draft, updateLocation);
+  }, [draft, onRequestMove, updateLocation]);
+
+  // Azione rapida «Sposta» della Rubrica: si entra in modalità Sposta appena aperta la scheda.
+  const autoMoved = useRef(false);
+  useEffect(() => {
+    if (!autoMove || autoMoved.current) return;
+    autoMoved.current = true;
+    startMove();
+  }, [autoMove, startMove]);
+
+  // Stato dei dialoghi: un solo valore `dialog` garantisce che sia aperto
+  // al massimo un dialogo principale alla volta; null = nessuno.
 
   // Esc chiude prima la foto ingrandita
   useEffect(() => {
@@ -93,9 +167,20 @@ export function BookmarkEditor({
     }
   }
 
+  /** Cambio categoria: i tag non più previsti non spariscono mai senza una scelta esplicita. */
+  function chooseCategory(categoryId: string | null) {
+    const orphans = orphanedTags(draft, tags, categoryId, store.categoriesById);
+    if (orphans.length === 0) setDraft((d) => ({ ...d, categoryId }));
+    else setPendingCategory({ categoryId, tagIds: orphans.map((t) => t.id) });
+  }
+
+  function removeTag(id: string) {
+    setDraft((d) => withoutTags(d, [id]));
+  }
+
   if (photoFile) {
     return (
-      <div className="sheet p-4">
+      <div className="sheet pill-ui p-4">
         <PhotoEditor
           file={photoFile}
           onCancel={() => setPhotoFile(null)}
@@ -112,6 +197,12 @@ export function BookmarkEditor({
       </div>
     );
   }
+
+  const pendingTags = pendingCategory
+    ? pendingCategory.tagIds
+        .map((id) => tags.find((t) => t.id === id))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t))
+    : [];
 
   return (
     <div className="bookmark-panel">
@@ -135,6 +226,18 @@ export function BookmarkEditor({
           type="button"
           variant="ghost"
           size="icon"
+          className="bookmark-action bookmark-action-move"
+          aria-label="Sposta"
+          title="Sposta sulla mappa"
+          disabled={saving || !onRequestMove}
+          onClick={startMove}
+        >
+          <Move aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
           className="bookmark-action bookmark-action-save"
           aria-label={saving ? "Salvataggio…" : "Salva"}
           title={saving ? "Salvataggio…" : "Salva"}
@@ -149,158 +252,154 @@ export function BookmarkEditor({
           )}
         </Button>
       </div>
-      <div className="sheet bookmark-panel-body p-4">
+      <div className="sheet pill-ui bookmark-panel-body p-4">
         <div className="space-y-3">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  aria-label={photoUrl ? "Ingrandisci foto" : "Aggiungi foto"}
-                  className="block h-16 w-16 overflow-hidden rounded-full border-[3px] bg-white"
-                  style={{ borderColor: ringColor, opacity: style.opacity }}
-                  onClick={() => (photoUrl ? setLightbox(true) : fileRef.current?.click())}
-                >
-                  <BookmarkAvatarContent avatar={avatar} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Modifica foto"
-                  className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border border-white/25 bg-black/80 text-white shadow"
-                  onClick={() =>
-                    draft.photoId ? setPhotoMenu((v) => !v) : fileRef.current?.click()
-                  }
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                {photoMenu ? (
-                  <div className="panel-menu absolute left-0 top-full z-20 mt-2 w-40">
-                    <button
-                      type="button"
-                      className="panel-menu-item"
-                      onClick={() => {
-                        setPhotoMenu(false);
-                        fileRef.current?.click();
-                      }}
-                    >
-                      Cambia foto
-                    </button>
-                    <button
-                      type="button"
-                      className="panel-menu-item"
-                      onClick={() => {
-                        setDraft((d) => ({ ...d, photoId: null }));
-                        setPhotoMenu(false);
-                      }}
-                    >
-                      Rimuovi foto
-                    </button>
-                  </div>
-                ) : null}
+          <div className="flex items-center gap-3">
+            <div className="shrink-0">
+              {/* Tocco sull'immagine: ingrandisce la foto, oppure ne fa scegliere una se manca. */}
+              <button
+                type="button"
+                aria-label={photoUrl ? "Ingrandisci foto" : "Aggiungi foto"}
+                className="block h-16 w-16 overflow-hidden rounded-full border-[3px] bg-white"
+                style={{ borderColor: ringColor, opacity: style.opacity }}
+                onClick={() => (photoUrl ? setLightbox(true) : fileRef.current?.click())}
+              >
+                <BookmarkAvatarContent avatar={avatar} />
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setPhotoFile(f);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              {editingName ? (
                 <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) setPhotoFile(f);
-                    e.target.value = "";
+                  className="panel-input mt-0"
+                  autoFocus
+                  value={draft.name}
+                  placeholder="Nome del luogo"
+                  onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                  onBlur={() => setEditingName(false)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setEditingName(false);
                   }}
                 />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                {editingName ? (
-                  <input
-                    className="panel-input mt-0"
-                    autoFocus
-                    value={draft.name}
-                    placeholder="Nome del luogo"
-                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                    onBlur={() => setEditingName(false)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") setEditingName(false);
-                    }}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="w-full rounded-lg px-1 py-1 text-left text-base font-semibold leading-snug text-white/90 line-clamp-3 break-words sm:text-lg"
-                    onClick={() => setEditingName(true)}
-                  >
-                    {draft.name.trim() || <span className="text-white/50">Nome</span>}
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  className="w-full rounded-full px-3 py-1 text-left text-base font-semibold leading-snug text-white/90 line-clamp-3 break-words sm:text-lg"
+                  onClick={() => setEditingName(true)}
+                >
+                  {draft.name.trim() || <span className="text-white/50">Nome</span>}
+                </button>
+              )}
             </div>
           </div>
 
-          {/*
-        GRIGLIA METADATI 2×2
-        - `grid grid-cols-2` crea due colonne di uguale larghezza (1fr ciascuna).
-        - `auto-rows-fr` rende tutte le righe alte quanto la più alta: così i
-          quattro riquadri risultano bilanciati anche se il contenuto varia
-          (es. coordinate su 2 righe vs categoria su 1 riga).
-        - Ogni cella usa la stessa classe `metaCell` (padding, bordo, raggio,
-          altezza minima) definita in fondo al file, per uno stile uniforme.
-        - Non ci sono etichette visive: ogni controllo espone un `aria-label`
-          descrittivo, così gli screen reader annunciano comunque il significato.
-      */}
-          <div className="grid grid-cols-2 auto-rows-fr gap-2">
-            {/* Top-left: Categoria → apre CategoryDialog impostando lo stato `dialog` */}
+          {/* Riga a 3 colonne: Città · Macro · Categoria. */}
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
-              className={`${metaCell} flex items-center gap-2`}
+              className="pill-cell"
+              aria-label={`Città: ${cityLabel(draft.city)}. Tocca per coordinate e Plus Code`}
+              onClick={() => setDialog("city")}
+            >
+              <MapPin aria-hidden="true" className="h-4 w-4 shrink-0 text-move" />
+              <span
+                data-testid="bookmark-city"
+                className={`min-w-0 flex-1 truncate ${draft.city ? "text-white/90" : "text-white/50"}`}
+              >
+                {cityLabel(draft.city)}
+              </span>
+            </button>
+
+            <div
+              className="pill-cell"
+              role="group"
+              aria-label={`Macro: ${macro?.name ?? "nessuna"}`}
+              data-testid="bookmark-macro"
+            >
+              {macro?.emoji ? <span aria-hidden="true">{macro.emoji}</span> : null}
+              <span
+                className={`min-w-0 flex-1 truncate ${macro ? "text-white/90" : "text-white/50"}`}
+              >
+                {macro?.name ?? "Nessuna macro"}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="pill-cell"
               aria-label={`Categoria: ${category?.name ?? "nessuna"}. Tocca per cambiare`}
               onClick={() => setDialog("category")}
             >
               {category ? (
-                <span
-                  aria-hidden="true"
-                  className="h-3 w-3 shrink-0 rounded-full"
-                  style={{ backgroundColor: category.color }}
-                />
+                category.emoji ? (
+                  <span aria-hidden="true">{category.emoji}</span>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 shrink-0 rounded-full"
+                    style={{ backgroundColor: safeColor(category.color) }}
+                  />
+                )
               ) : null}
               <span
-                className={`flex-1 truncate text-sm ${category ? "text-white/90" : "text-white/50"}`}
+                className={`min-w-0 flex-1 truncate ${category ? "text-white/90" : "text-white/50"}`}
               >
-                {category?.name ?? "Nessuna categoria"}
+                {category?.name ?? "Categoria"}
               </span>
             </button>
-
-            {/* Top-right: Coordinate (lat sopra, lng sotto) */}
-            <LocationBox kind="coords" lat={draft.lat} lng={draft.lng} onChange={updateLocation} />
-
-            {/* Bottom-left: Tag, max 2 righe (line-clamp-2) → apre TagDialog */}
-            <button
-              type="button"
-              className={`${metaCell} flex items-center`}
-              aria-label={
-                selectedTags.length
-                  ? `Tag: ${selectedTags.map((t) => t.name).join(", ")}. Tocca per modificare`
-                  : "Nessun tag. Tocca per aggiungere"
-              }
-              onClick={() => setDialog("tags")}
-            >
-              {selectedTags.length > 0 ? (
-                <span className="line-clamp-2 overflow-hidden text-xs leading-5 text-white/90">
-                  {selectedTags.map((t) => `#${t.name}`).join("  ")}
-                </span>
-              ) : (
-                <span className="text-xs text-white/50">Nessun tag</span>
-              )}
-            </button>
-
-            {/* Bottom-right: Plus Code su 1 riga */}
-            <LocationBox kind="plus" lat={draft.lat} lng={draft.lng} onChange={updateLocation} />
           </div>
+
+          {/* TAG: griglia di sole emoji (massimo 10 colonne); l'ultimo slot aggiunge un tag. */}
+          <ul
+            aria-label="Tag della scheda"
+            className="grid list-none grid-cols-8 gap-1.5 sm:grid-cols-10"
+          >
+            {selectedTags.map((t) => {
+              const hasNote = Boolean(draft.tagNotes[t.id]?.trim());
+              return (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    className="tag-cell w-full"
+                    title={t.name}
+                    aria-label={`Tag ${t.name}${hasNote ? ", con appunto" : ""}. Tocca per dettagli e appunto`}
+                    onClick={() => setTagNoteId(t.id)}
+                  >
+                    <TagGlyph tag={t} />
+                    {hasNote ? <span aria-hidden="true" className="tag-note-dot" /> : null}
+                  </button>
+                </li>
+              );
+            })}
+            <li>
+              <button
+                type="button"
+                className="tag-cell tag-cell-add w-full"
+                aria-label="Aggiungi tag"
+                title="Aggiungi tag"
+                onClick={() => setDialog("tags")}
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </li>
+          </ul>
 
           {/* PRIORITÀ: nessuna etichetta, il badge colorato mostra il valore */}
           <div className="relative pt-5">
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-0 -translate-x-1/2 rounded px-1.5 py-0.5 text-[11px] font-medium"
+              className="pointer-events-none absolute top-0 -translate-x-1/2 rounded-full px-2 py-0.5 text-[11px] font-medium"
               style={{
                 left: `calc(${draft.priority}% + ${8 - draft.priority * 0.16}px)`,
                 backgroundColor: priorityColor(draft.priority),
@@ -325,7 +424,7 @@ export function BookmarkEditor({
           {/* NOTE: area ampia in fondo, anteprima fino a 6 righe → apre NotesDialog */}
           <button
             type="button"
-            className="panel-input mt-0 block min-h-[5.5rem] w-full text-left"
+            className="panel-input pill-area mt-0 block min-h-[5.5rem] w-full px-4 text-left"
             aria-label={preview ? "Note. Tocca per modificare" : "Aggiungi note"}
             onClick={() => setDialog("notes")}
           >
@@ -336,13 +435,37 @@ export function BookmarkEditor({
             ) : (
               <span className="text-sm text-white/50">Aggiungi note...</span>
             )}
+            {noteEntries.length > 0 ? (
+              <span className="mt-2 flex items-center gap-1 text-[11px] text-white/60">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-move" />
+                {noteEntries.length === 1
+                  ? "1 appunto dai tag"
+                  : `${noteEntries.length} appunti dai tag`}
+              </span>
+            ) : null}
           </button>
 
           {dialog === "notes" ? (
             <NotesDialog
               value={draft.notes ?? ""}
+              tagNotes={noteEntries}
+              onOpenTagNote={(id) => {
+                setDialog(null);
+                setTagNoteId(id);
+              }}
               onClose={() => setDialog(null)}
               onSave={(html) => setDraft((d) => ({ ...d, notes: html }))}
+            />
+          ) : null}
+
+          {dialog === "city" ? (
+            <CityDialog
+              city={draft.city}
+              status={cityStatus}
+              lat={draft.lat}
+              lng={draft.lng}
+              onChange={updateLocation}
+              onClose={() => setDialog(null)}
             />
           ) : null}
 
@@ -350,7 +473,7 @@ export function BookmarkEditor({
             <CategoryDialog
               store={store}
               selectedId={draft.categoryId}
-              onSelect={(id) => setDraft((d) => ({ ...d, categoryId: id }))}
+              onSelect={chooseCategory}
               onClose={() => setDialog(null)}
             />
           ) : null}
@@ -359,9 +482,103 @@ export function BookmarkEditor({
             <TagDialog
               store={store}
               selected={draft.tags}
-              onChange={(ids) => setDraft((d) => ({ ...d, tags: ids }))}
+              categoryId={draft.categoryId}
+              tagNotes={draft.tagNotes}
+              onChange={(ids) =>
+                setDraft((d) =>
+                  // I tag tolti portano via anche il loro appunto (già confermato nel selettore).
+                  withoutTags(
+                    { ...d, tags: ids },
+                    Object.keys(d.tagNotes).filter((id) => !ids.includes(id)),
+                  ),
+                )
+              }
               onClose={() => setDialog(null)}
             />
+          ) : null}
+
+          {noteTag ? (
+            <TagNoteDialog
+              tag={noteTag}
+              note={draft.tagNotes[noteTag.id] ?? ""}
+              macros={macros}
+              categories={categories}
+              onSave={(note) =>
+                setDraft((d) => {
+                  const clean = sanitizePlainText(note);
+                  const rest = Object.fromEntries(
+                    Object.entries(d.tagNotes).filter(([id]) => id !== noteTag.id),
+                  );
+                  return { ...d, tagNotes: clean ? { ...rest, [noteTag.id]: clean } : rest };
+                })
+              }
+              onRemove={() => removeTag(noteTag.id)}
+              onClose={() => setTagNoteId(null)}
+            />
+          ) : null}
+
+          {pendingCategory ? (
+            <SubDialog
+              onClose={() => setPendingCategory(null)}
+              title="Tag non previsti dalla nuova categoria"
+              width="24rem"
+            >
+              <p className="mb-3 text-sm text-white/85">
+                {pendingTags.length === 1 ? "Questo tag appartiene" : "Questi tag appartengono"} a
+                un’altra macro o categoria. Puoi mantenerli sulla scheda oppure rimuoverli
+                {pendingTags.some((t) => draft.tagNotes[t.id]?.trim())
+                  ? " insieme ai loro appunti"
+                  : ""}
+                .
+              </p>
+              <ul className="mb-4 space-y-1.5">
+                {pendingTags.map((t) => (
+                  <li key={t.id} className="pill-cell">
+                    <span className="tag-cell h-7 w-7 shrink-0 text-sm">
+                      <TagGlyph tag={t} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                    {draft.tagNotes[t.id]?.trim() ? (
+                      <span className="pill-badge shrink-0">con appunto</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  className="panel-btn"
+                  onClick={() => {
+                    setDraft((d) => ({ ...d, categoryId: pendingCategory.categoryId }));
+                    setPendingCategory(null);
+                  }}
+                >
+                  Mantieni i tag
+                </button>
+                <button
+                  type="button"
+                  className="panel-btn-danger"
+                  onClick={() => {
+                    setDraft((d) =>
+                      withoutTags(
+                        { ...d, categoryId: pendingCategory.categoryId },
+                        pendingCategory.tagIds,
+                      ),
+                    );
+                    setPendingCategory(null);
+                  }}
+                >
+                  Rimuovi i tag
+                </button>
+                <button
+                  type="button"
+                  className="panel-btn-ghost"
+                  onClick={() => setPendingCategory(null)}
+                >
+                  Non cambiare categoria
+                </button>
+              </div>
+            </SubDialog>
           ) : null}
 
           {confirmDelete ? (
@@ -383,202 +600,43 @@ export function BookmarkEditor({
 
           {lightbox && photoUrl ? (
             <div
-              className="fixed inset-0 z-[3000] grid place-items-center bg-black p-2"
+              className="fixed inset-0 z-[3000] flex flex-col items-center justify-center gap-3 bg-black p-2"
               role="dialog"
+              aria-label="Foto del segnalibro"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setLightbox(false)}
             >
               <img
                 src={photoUrl}
                 alt={draft.name || "Foto segnalibro"}
-                className="max-h-[92dvh] max-w-[92vw] rounded-2xl object-contain"
+                className="max-h-[80dvh] max-w-[92vw] rounded-3xl object-contain"
               />
+              <div className="pill-ui flex gap-2" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="panel-btn"
+                  onClick={() => {
+                    setLightbox(false);
+                    fileRef.current?.click();
+                  }}
+                >
+                  Cambia foto
+                </button>
+                <button
+                  type="button"
+                  className="panel-btn-ghost"
+                  onClick={() => {
+                    setDraft((d) => ({ ...d, photoId: null }));
+                    setLightbox(false);
+                  }}
+                >
+                  Rimuovi foto
+                </button>
+              </div>
             </div>
           ) : null}
         </div>
       </div>
-    </div>
-  );
-}
-
-/**
- * Stile condiviso dai quattro riquadri della griglia metadati.
- * `panel-input mt-0` dà bordo, raggio e sfondo semitrasparente; `min-h-14`,
- * `px-3 py-2` e `min-w-0` garantiscono stessa altezza minima, stesso padding
- * e permettono al testo di troncarsi invece di allargare la colonna.
- */
-const metaCell = "panel-input mt-0 h-full min-h-14 min-w-0 px-3 py-2 text-left";
-
-const LONG_PRESS_MS = 1000;
-
-/**
- * Riquadro coordinate o Plus Code.
- *
- * Logica tocco / pressione prolungata:
- * - `pointerdown` avvia un timer di LONG_PRESS_MS (1 s).
- * - Se il dito si alza prima (`pointerup`/`leave`/`cancel`), il timer viene
- *   annullato e il successivo `click` copia il testo negli appunti
- *   (navigator.clipboard), mostrando l'icona Check per 1,5 s.
- * - Se il timer scade, `longFired` diventa true e si apre un campo di
- *   modifica sovrapposto alla cella; il `click` che segue al rilascio viene
- *   ignorato grazie a quel flag, così non si copia per errore.
- */
-function LocationBox({
-  kind,
-  lat,
-  lng,
-  onChange,
-}: {
-  kind: "coords" | "plus";
-  lat: number;
-  lng: number;
-  onChange: (lat: number, lng: number) => void;
-}) {
-  const coords = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  const plus = encodePlusCode(lat, lng);
-  const text = kind === "coords" ? coords : plus;
-  const label = kind === "coords" ? "Coordinate" : "Plus Code";
-  const [copied, setCopied] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longFired = useRef(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Pulizia dei timer quando il componente viene smontato
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      if (copiedTimer.current) clearTimeout(copiedTimer.current);
-    },
-    [],
-  );
-
-  const cancelPress = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-
-  const startPress = () => {
-    longFired.current = false;
-    cancelPress();
-    timer.current = setTimeout(() => {
-      longFired.current = true;
-      setValue(text);
-      setError(null);
-      setEditing(true);
-    }, LONG_PRESS_MS);
-  };
-
-  async function copy() {
-    if (longFired.current) {
-      longFired.current = false;
-      return;
-    }
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      if (copiedTimer.current) clearTimeout(copiedTimer.current);
-      copiedTimer.current = setTimeout(() => setCopied(false), 1500);
-      toast.success(kind === "coords" ? "Coordinate copiate" : "Plus Code copiato");
-    } catch {
-      toast.error("Impossibile copiare negli appunti");
-    }
-  }
-
-  // Interpreta l'input: coordinate, Plus Code completo o breve (recuperato
-  // rispetto alla posizione attuale).
-  function apply() {
-    const input = value.trim();
-    if (!input) {
-      setEditing(false);
-      return;
-    }
-    const res = parseLocation(input);
-    let next: { lat: number; lng: number } | null = null;
-    if (res?.kind === "coords") next = res.coords;
-    else if (res?.kind === "short-plus") next = decodePlusCode(res.code, { lat, lng });
-    else if (!res || res.kind === "place-name") {
-      next = decodePlusCode(input.toUpperCase().split(/\s+/)[0] ?? "", {
-        lat,
-        lng,
-      });
-    }
-    if (!next) {
-      setError(res?.kind === "error" ? res.message : "Inserisci coordinate o un Plus Code valido.");
-      return;
-    }
-    onChange(next.lat, next.lng);
-    setEditing(false);
-  }
-
-  const Icon = copied ? Check : Copy;
-
-  return (
-    <div className="relative min-w-0">
-      <button
-        type="button"
-        className={`${metaCell} flex w-full select-none items-center gap-2`}
-        style={{ touchAction: "manipulation", WebkitTouchCallout: "none" }}
-        aria-label={`${label}: ${text}. Tocca per copiare, tieni premuto per modificare`}
-        onPointerDown={startPress}
-        onPointerUp={cancelPress}
-        onPointerLeave={cancelPress}
-        onPointerCancel={cancelPress}
-        onContextMenu={(e) => e.preventDefault()}
-        onClick={() => void copy()}
-      >
-        {kind === "coords" ? (
-          // Latitudine e longitudine su due righe distinte, mono ridotto
-          <span className="flex min-w-0 flex-1 flex-col font-mono text-[11px] leading-4 text-white/90">
-            <span className="truncate">{lat.toFixed(6)}</span>
-            <span className="truncate">{lng.toFixed(6)}</span>
-          </span>
-        ) : (
-          <span className="min-w-0 flex-1 truncate font-mono text-sm text-white/90">
-            {text || "—"}
-          </span>
-        )}
-        <Icon
-          aria-hidden="true"
-          className={`h-3.5 w-3.5 shrink-0 ${copied ? "text-emerald-400" : "opacity-60"}`}
-        />
-      </button>
-      {editing ? (
-        <div className="absolute inset-x-0 top-0 z-10 flex h-full flex-col">
-          <input
-            className="panel-input mt-0 h-full w-full bg-[#101014] text-sm focus:border-white/50"
-            autoFocus
-            value={value}
-            aria-label={`Modifica ${label.toLowerCase()}`}
-            placeholder="Coordinate o Plus Code…"
-            autoComplete="off"
-            onChange={(e) => {
-              setValue(e.target.value);
-              setError(null);
-            }}
-            onBlur={() =>
-              value.trim() && value.trim() !== coords && value.trim() !== plus
-                ? apply()
-                : setEditing(false)
-            }
-            onKeyDown={(e) => {
-              if (e.key === "Enter") apply();
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                setEditing(false);
-              }
-            }}
-          />
-          {error ? (
-            <p role="alert" className="mt-1 text-xs text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

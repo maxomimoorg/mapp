@@ -1,7 +1,10 @@
-export const XLSX_FORMAT_VERSION = "2.0";
-export const APP_VERSION = "2.1.0";
+export const XLSX_FORMAT_VERSION = "2.1";
+export const APP_VERSION = "2.2.0";
 
-/** Foglio «Segnalibri»: ordine delle colonne del formato 2.0 (A…N). */
+/**
+ * Foglio «Segnalibri»: colonne A…N del formato 2.0, più Città e Appunti tag (2.1) in coda,
+ * così i file esistenti e le formule degli utenti non cambiano posizione.
+ */
 export const BOOKMARK_HEADERS = [
   "ID",
   "Foto",
@@ -17,7 +20,19 @@ export const BOOKMARK_HEADERS = [
   "Note",
   "Data Modifica",
   "Data Creazione",
+  "Città",
+  "Appunti tag",
 ] as const;
+
+/** Foglio «Tag»: la prima colonna resta il nome, come nel formato 2.0. */
+export const TAG_HEADERS = ["Tag", "Emoji", "Colore HEX", "Livello", "Riferimento", "Tipo"] as const;
+
+/** Livello di appartenenza come scritto nel foglio «Tag». */
+export const TAG_SCOPE_CELLS = {
+  global: "globale",
+  macro: "macro",
+  category: "categoria",
+} as const;
 
 /** Foglio «Categorie e Macro»: una riga per categoria (o per macro senza categorie). */
 export const LEGEND_HEADERS = [
