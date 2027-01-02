@@ -1,20 +1,28 @@
 // Service worker di MapP: cache della shell e della base offline Natural Earth.
 // Le risorse del provider online (OpenFreeMap) usano la normale cache HTTP del browser.
-// I percorsi sono relativi allo scope, così funziona anche sotto /polimapp/.
+// I percorsi sono relativi allo scope: / su Cloudflare Pages, /mapp/ su GitHub Pages.
 const VERSION = "v3";
-const SHELL_CACHE = `mapp-shell-${VERSION}`;
-const SCOPE = self.registration.scope; // es. https://host/polimapp/
+const SCOPE = self.registration.scope; // es. https://maxomimoorg.github.io/mapp/
+const CACHE_PREFIX = `mapp-shell-${encodeURIComponent(SCOPE)}-`;
+const SHELL_CACHE = `${CACHE_PREFIX}${VERSION}`;
+// La build statica include anche tutti i chunk differiti, prima del primo uso offline.
+const BUILD_ASSETS = [];
 const PRECACHE = [
   "",
   "manifest.webmanifest",
+  "favicon.ico",
+  "favicon.png",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
   "geo/ne_110m_land.geojson",
   "geo/ne_110m_lakes.geojson",
   "geo/ne_110m_admin_0_boundary_lines_land.geojson",
   "geo/ne_110m_populated_places_simple.geojson",
+  ...BUILD_ASSETS,
 ].map((p) => new URL(p, SCOPE).toString());
 
 // solo le cache create da questo service worker; segnalibri, foto e impostazioni stanno in IndexedDB/localStorage
-const OWN_CACHE = /^(mapp-shell-|shell-v\d+$)/; // le cache della mappa non vengono mai cancellate
+// Mai toccare cache di altri scope, cache HTTP, IndexedDB o localStorage.
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -31,7 +39,9 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((k) => OWN_CACHE.test(k) && k !== SHELL_CACHE).map((k) => caches.delete(k)),
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== SHELL_CACHE)
+            .map((k) => caches.delete(k)),
         ),
       )
       .then(() => self.clients.claim()),
@@ -43,19 +53,23 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // provider esterni: rete normale del browser
+  if (!url.href.startsWith(SCOPE)) return;
 
   const isGeo = url.pathname.includes("/geo/ne_110m_");
   if (isGeo) {
     // base offline: prima la cache, poi la rete
     event.respondWith(
-      caches.match(req).then(
-        (hit) =>
-          hit ||
-          fetch(req).then((res) => {
-            if (res.ok) caches.open(SHELL_CACHE).then((c) => c.put(req, res.clone()));
-            return res;
-          }),
-      ),
+      caches
+        .open(SHELL_CACHE)
+        .then((cache) => cache.match(req))
+        .then(
+          (hit) =>
+            hit ||
+            fetch(req).then((res) => {
+              if (res.ok) caches.open(SHELL_CACHE).then((c) => c.put(req, res.clone()));
+              return res;
+            }),
+        ),
     );
     return;
   }
@@ -76,10 +90,11 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       } catch {
-        const cached = await caches.match(req);
+        const cache = await caches.open(SHELL_CACHE);
+        const cached = await cache.match(req);
         if (cached) return cached;
         if (req.mode === "navigate") {
-          const shell = await caches.match(SCOPE);
+          const shell = await cache.match(SCOPE);
           if (shell) return shell;
         }
         return Response.error();

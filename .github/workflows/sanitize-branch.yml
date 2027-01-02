@@ -1,0 +1,63 @@
+name: Prepare portable static sources (no branch push)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sanitize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: beta
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+      # Only the runner copy is sanitized. beta/editor tooling stays untouched.
+      # Cloudflare Pages: /; GitHub Pages: /mapp/ with GITHUB_PAGES=1.
+      - name: Remove editor-only build dependency from exported copy
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('package.json')
+          data = json.loads(p.read_text())
+          for section in ('dependencies', 'devDependencies'):
+              for name in list(data.get(section, {})):
+                  if name.startswith('@lovable.dev/'):
+                      del data[section][name]
+          data['scripts']['build'] = 'vite build && bun run scripts/cache-static.ts --static'
+          p.write_text(json.dumps(data, indent=2) + '\n')
+          p = Path('vite.config.ts')
+          text = p.read_text()
+          start = text.index('  if (target === "lovable") {')
+          end = text.index('  const [{ tanstackStart }', start)
+          text = text[:start] + text[end:]
+          text = text.replace('process.env["APP_TARGET"],', 'process.env["APP_TARGET"] || "static",')
+          p.write_text(text)
+          PY
+          bun install --ignore-scripts
+      - name: Verify Cloudflare Pages output (root)
+        run: |
+          bun run build
+          bun run scripts/check-static.ts
+      - name: Verify GitHub Pages output (/mapp/)
+        env:
+          GITHUB_PAGES: "1"
+        run: |
+          bun run build
+          bun run scripts/check-static.ts
+      - name: Prepare clean source archive for owner-managed export to flare
+        run: |
+          tar --exclude='./.git' --exclude='./node_modules' --exclude='./dist' \
+              --exclude='./.output' --exclude='./.oj-cache' --exclude='./.tanstack' \
+              --exclude='./.lovable' --exclude='./*.tsbuildinfo' \
+              -czf /tmp/mapp-static-source.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapp-static-source
+          path: /tmp/mapp-static-source.tar.gz

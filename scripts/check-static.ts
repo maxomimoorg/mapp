@@ -2,14 +2,21 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { getBuildTarget } from "../config/build-target";
 
-const { base } = getBuildTarget("static", "static", process.env["APP_BASE_PATH"]);
+const { base } = getBuildTarget(
+  "static",
+  "static",
+  process.env["APP_BASE_PATH"],
+  process.env["GITHUB_PAGES"],
+);
 const root = resolve("dist/client");
 for (const file of [
   "index.html",
   "sw.js",
   "manifest.webmanifest",
   "favicon.png",
+  "favicon.ico",
   "icons/icon-192.png",
+  "icons/icon-512.png",
   "geo/ne_110m_land.geojson",
   "geo/ne_110m_lakes.geojson",
   "geo/ne_110m_admin_0_boundary_lines_land.geojson",

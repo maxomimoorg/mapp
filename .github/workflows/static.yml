@@ -2,7 +2,7 @@ name: Build and deploy Poli MapP to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches: ["beta"]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +47,7 @@ jobs:
 
       - name: Build static app for GitHub Pages
         env:
-          APP_BASE_PATH: /polimapp/
+          GITHUB_PAGES: "1"
         run: bun run build:static
 
       - name: Check build output
@@ -60,6 +60,7 @@ jobs:
           test -f dist/client/sw.js
           test -f dist/client/manifest.webmanifest
           test -f dist/client/geo/ne_110m_land.geojson
+          GITHUB_PAGES=1 bun run scripts/check-static.ts
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

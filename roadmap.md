@@ -1,45 +1,14 @@
-# Roadmap — Miglioramento PoliMapP
+# Doppio hosting — attività correnti
 
-Documento completo di riferimento: `docs/roadmap-polimapp.md`.
+- [x] Importare beta al commit richiesto senza push o copia dei metadati Git.
+- [x] Configurare / per Cloudflare Pages e /mapp/ con GITHUB_PAGES=1.
+- [x] Aggiornare deploy beta, verifica e archivio sanitizzato senza modificare gli strumenti dell’editor.
+- [x] Preservare icone, dati locali, parsing offline, lingua italiana e link di errore relativo alla base.
+- [x] 173 test superati, lint senza avvisi, formattazione corretta e compilazione della piattaforma pulita.
+- [x] Build standard editor, static /, GITHUB_PAGES=1 /mapp/ e modalità esterna Cloudflare superate; risorse statiche verificate.
+- [x] Copia sanitizzata compilata a / e /mapp/ senza dipendenze @lovable.dev.
+- [x] Browser: preview senza SW; entrambi gli scope offline, Natural Earth, coordinate, Plus Code, URL completi, segnalibro locale e storage/cache estranei conservati.
 
-- [x] Fase 0 — Preparazione e baseline (tsc 0 errori, test ok, lint 368 errori/7 avvisi)
-- [x] Fase 1 — Primo gesto nei pannelli (P0) — guardia sul gesto di apertura; test automatici + prova touch nell'anteprima
-- [x] Fase 2 — Backup unico XLSX, rimozione ZIP (P0) — dati sul dispositivo intatti
-- [x] Fase 3 — Compatibilità XLSX storica, tag con virgola (P0/P1) — conclusa con verifica storica saltata su richiesta dell'utente
-  - [x] TagList storico: preservato anche un singolo tag con virgola senza dizionario; formato corrente invariato
-  - [x] 14 nuovi test: layout storico ricostruito, round-trip, foto, celle modificate, file incompleti/danneggiati; suite completa 101 test verdi
-  - [x] Prova nell'app: importazione XLSX anonimo, tag intero nei Filtri, esportazione, reimportazione con conflitto e riapertura; controllo compilazione pulito
-  - [x] Matrice e limiti documentati in `docs/xlsx-compatibilita.md`
-  - Verifica su backup originali e risalvataggio Excel/LibreOffice saltata su richiesta dell'utente, non dichiarata superata
-- [x] Fase 4 — Salvataggi coerenti con IndexedDB, foto (P0/P1)
-  - [x] Import/ripristino atomici anche su errore sincrono; stato e cronologia pubblicati nella coda dopo persistenza
-  - [x] Foto provvisorie rilasciate alla chiusura/sostituzione; pulizia e lettura foto serializzate; URL liberati alla chiusura
-  - [x] Test di quota, errori sincroni/asincroni, import con foto, coda, riapertura, Annulla/Ripeti e limite cronologia
-  - [x] Prova nell'app con quota simulata: editor aperto e modifica conservata, nuovo tentativo riuscito, Annulla/Ripeti e dato riletto dopo riapertura
-- [x] Fase 5 — Colori marker, note sanificate, validazione import (P1)
-  - [x] Normalizzazione HEX nei passaggi di importazione/salvataggio/editor; marker costruiti con elementi DOM
-  - [x] Note sanificate in importazione, fusione e salvataggio oltre che nella lettura/modifica; link sicuri e isolati
-  - [x] Sostituzione rifiutata per righe invalide/foto illeggibili; ID tassonomia duplicati rifiutati; limiti file/foto documentati
-  - [x] 145 test verdi e controllo compilazione pulito; prova nell'app: import, modifica note, salvataggio, riapertura e rifiuto ripristino errato con dati precedenti intatti
-- [x] Fase 6 — TypeScript, lint, test (P1)
-  - [x] Lint da 373 errori/2 avvisi a zero; formattazione verificata senza allentare le regole
-  - [x] Rimosso hook inutilizzato, mantenuti Button e avvio TanStack; aggiunti script di controllo documentati
-  - [x] 145 test verdi, controllo TypeScript/compilazione della piattaforma pulito
-  - [x] Prova nell'app ripetuta dopo la pulizia: importazione, modifica note, salvataggio, riapertura e rifiuto del ripristino errato
-- [x] Fase 7 — Uso statico e prova in Lovable (P1/P2), conclusa con verifiche esterne saltate su richiesta
-  - [x] Configurazione unica con destinazioni Lovable, statica e Cloudflare; percorsi configurabili senza riscrittura dei sorgenti; selezione dei plugin verificata
-  - [x] Workflow sullo stesso branch e controlli delle tre destinazioni predisposti; rimossa la riscrittura forzata del branch
-  - [x] README operativo in italiano collegato alla guida didattica, senza duplicazioni o aggiornamenti automatici durante la build
-  - [x] Prova nell'anteprima: collegamento diretto ai Filtri e refresh, creazione/salvataggio e riapertura del segnalibro dopo refresh; nessun errore a runtime
-  - [x] 149 test verdi, lint zero avvisi e formattazione corretta; compilazione Lovable della piattaforma pulita
-  - Verifiche GitHub Actions e hosting saltate su richiesta dell'utente, non dichiarate superate
-- [x] Fase 8 — Accessibilità (lang it), privacy, documentazione (P2)
-  - [x] Documento e messaggi di errore in italiano; dialoghi nominati, focus contenuto e restituito, Esc limitato al popup superiore
-  - [x] Tab/Maiusc+Tab, frecce/Home/Fine nelle scelte e contorno di focus ad alto contrasto
-  - [x] Privacy aderente alle richieste reali: testo ricerca a Photon/Nominatim, cartografia OpenFreeMap, coordinate e Plus Code completi locali
-  - [x] Guida corretta per componenti rimossi, foto XLSX e salvataggi atomici; helper configurazione spostato fuori dalla cartella esclusa build/
-  - [x] 156 test verdi, lint e formattazione puliti, compilazione Lovable pulita; prova nell'app di tema da tastiera, Esc/focus, popup Note e salvataggio riletto dopo refresh
-- [ ] Fase 9 — Prestazioni misurate, non ottimizzazioni a intuito (P2)
-  - [ ] Misurare caricamenti differiti e clustering con 500–1.000 segnalibri; aggiungere regressioni automatiche
-  - [ ] Verificare mappa ed esportazione nell’anteprima, senza prove su GitHub o hosting
-  - [ ] Indicatore di avanzamento dell’esportazione: foto elaborate sul totale e fase finale di preparazione XLSX (unica aggiunta richiesta)
+Pubblicazione reale, installazione su telefono e avvio GitHub Actions non eseguiti: restano sotto il controllo del proprietario dopo il suo export, non sono dichiarati verificati.
+
+Le attività di ottimizzazione precedenti restano descritte in docs/roadmap-polimapp.md, fuori dall’ambito di questa richiesta.

@@ -30,7 +30,8 @@ jobs:
           - target: static
             base: /
           - target: static
-            base: /polimapp/
+            base: /mapp/
+            github_pages: "1"
           - target: cloudflare
             base: /
     steps:
@@ -44,11 +45,13 @@ jobs:
         env:
           APP_TARGET: ${{ matrix.target }}
           APP_BASE_PATH: ${{ matrix.base }}
+          GITHUB_PAGES: ${{ matrix.github_pages }}
         run: bun run build
       - name: Verify static files
         if: matrix.target == 'static'
         env:
           APP_BASE_PATH: ${{ matrix.base }}
+          GITHUB_PAGES: ${{ matrix.github_pages }}
         run: bun run scripts/check-static.ts
       - name: Verify Worker output
         if: matrix.target == 'cloudflare'

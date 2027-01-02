@@ -7,6 +7,7 @@ export default defineConfig(async (env) => {
     env.mode,
     process.env["APP_TARGET"],
     process.env["APP_BASE_PATH"],
+    process.env["GITHUB_PAGES"],
   );
   if (target === "lovable") {
     // Il preset include già React, Tailwind, TanStack e Nitro: non duplicarli.
@@ -41,8 +42,8 @@ export default defineConfig(async (env) => {
         router: { basepath: base },
         ...(target === "static"
           ? {
-              spa: { enabled: true, prerender: { outputPath: "/index.html" } },
-              prerender: { autoStaticPathsDiscovery: false },
+              pages: [{ path: "/", prerender: { outputPath: "/index.html" } }],
+              prerender: { enabled: true, autoStaticPathsDiscovery: false, concurrency: 2 },
             }
           : {}),
       }),
